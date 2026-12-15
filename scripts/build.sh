@@ -44,6 +44,7 @@ if [ ! -f "$WASM_DEPS_CACHE/libgc.a" ]; then
   mkdir -p "$BUILD_DIR/deps_src/bdwgc"
   curl -fsSL "https://github.com/ivmai/bdwgc/releases/download/v8.2.8/gc-8.2.8.tar.gz" | tar -C "$BUILD_DIR/deps_src/bdwgc" -xzf - --strip-components=1
   emcmake cmake -S "$BUILD_DIR/deps_src/bdwgc" -B "$BUILD_DIR/deps_src/bdwgc-build" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=OFF \
     -Denable_threads=OFF \
@@ -60,6 +61,7 @@ if [ ! -f "$WASM_DEPS_CACHE/libpcre2-8.a" ]; then
   mkdir -p "$BUILD_DIR/deps_src/pcre2"
   curl -fsSL "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.gz" | tar -C "$BUILD_DIR/deps_src/pcre2" -xzf - --strip-components=1
   emcmake cmake -S "$BUILD_DIR/deps_src/pcre2" -B "$BUILD_DIR/deps_src/pcre2-build" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=OFF \
     -DPCRE2_BUILD_PCRE2_8=ON \
@@ -85,6 +87,7 @@ if [ ! -f "$WASM_DEPS_CACHE/libyaml.a" ]; then
   mkdir -p "$BUILD_DIR/deps_src/libyaml"
   curl -fsSL "https://github.com/yaml/libyaml/releases/download/0.2.5/yaml-0.2.5.tar.gz" | tar -C "$BUILD_DIR/deps_src/libyaml" -xzf - --strip-components=1
   emcmake cmake -S "$BUILD_DIR/deps_src/libyaml" -B "$BUILD_DIR/deps_src/libyaml-build" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=OFF \
     -DBUILD_TESTING=OFF \

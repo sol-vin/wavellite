@@ -133,6 +133,7 @@ if (Test-Path "$CachedWasmDeps\libyaml.a") {
   }
   Invoke-NativeChecked {
     & $Emcmake cmake -S "$YamlWork" -B "$YamlBuild" `
+      -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
       -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF `
       -DCMAKE_POSITION_INDEPENDENT_CODE=ON `
       "-DCMAKE_C_FLAGS=-fPIC -fwasm-exceptions"
