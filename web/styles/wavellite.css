@@ -793,6 +793,18 @@ h1.window-title,
   font-weight: 700;
 }
 
+.tab-badge.badge-accent {
+  background: var(--accent-color);
+  color: var(--bg-color);
+  border-color: var(--border-color);
+}
+
+.panel-tab.active .tab-badge.badge-accent {
+  background: var(--bg-color);
+  color: var(--text-color);
+  border-color: var(--bg-color);
+}
+
 /* ============================================================================
  * Shards Drawer
  * ============================================================================ */
@@ -1004,6 +1016,32 @@ h1.window-title,
   flex-shrink: 0;
 }
 
+.terminal-ports-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding: 0.3rem 0.55rem;
+  background: var(--bg-color);
+  border-bottom: 1px dashed var(--border-color);
+  flex-shrink: 0;
+}
+
+.terminal-ports-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent-color);
+  white-space: nowrap;
+}
+
+.terminal-ports-list {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
 .xterm-host {
   flex: 1;
   width: 100%;
@@ -1075,21 +1113,45 @@ h1.window-title,
 .net-port-chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.32rem;
   padding: 0.16rem 0.55rem;
   border: 1px solid var(--border-color);
   background: var(--bg-color);
   color: var(--text-color);
   font-family: var(--font-mono);
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   font-weight: 700;
   box-shadow: 2px 2px 0px var(--shadow-color);
   cursor: pointer;
 }
 
-.net-port-chip:hover {
+.net-port-chip:hover,
+.net-port-chip.active {
   background: var(--border-color);
   color: var(--bg-color);
+}
+
+.net-port-chip.port-closed {
+  border-style: dashed;
+  opacity: 0.82;
+  box-shadow: none;
+}
+
+.port-state-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentColor;
+  background: var(--accent-color);
+}
+
+.net-port-chip:hover .port-state-dot,
+.net-port-chip.active .port-state-dot {
+  background: var(--bg-color);
+}
+
+.net-port-chip.port-closed .port-state-dot {
+  background: transparent;
 }
 
 .net-mode-bar {

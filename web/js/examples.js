@@ -247,7 +247,7 @@ dq.push("tail")
 puts "Deque      : #{dq.to_a.join(" <-> ")}"
 
 limit = 50
-sieve = BitArray.new(limit + 1, true)
+      sieve = BitArray.new(limit + 1, true)
 sieve[0] = sieve[1] = false
 (2..Math.sqrt(limit).to_i).each do |p|
   next unless sieve[p]
@@ -255,6 +255,47 @@ sieve[0] = sieve[1] = false
 end
 primes = (2..limit).select { |i| sieve[i] }
 puts "Primes <=50: #{primes}"
+`,
+    },
+  },
+  {
+    id: 'unicode_strings_graphemes',
+    category: 'basics',
+    label: 'Unicode Graphemes, Heredocs & Char::Reader',
+    summary: 'UTF-8 grapheme cluster segmentation, zero-alloc Char::Reader decoding, squiggly heredocs, and percent literals.',
+    tags: ['Unicode', 'each_grapheme', 'Char::Reader', 'heredoc'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# 1. UTF-8 bytes vs Unicode codepoints vs Grapheme clusters
+sample = "e\\u0301 + 👩\\u200d🔬 + Al₃(PO₄)₂"
+puts "Sample    : #{sample}"
+puts "Bytesize  : #{sample.bytesize} UTF-8 bytes"
+puts "Codepoints: #{sample.size} chars"
+puts "Graphemes : #{sample.grapheme_size} user-perceived characters"
+puts "Clusters  : #{sample.each_grapheme.map(&.to_s).to_a.inspect}"
+
+# 2. Allocation-free UTF-8 traversal via Char::Reader
+reader = Char::Reader.new("Crystal•WASM•2026")
+non_ascii = [] of Tuple(Int32, Char, Int32)
+while reader.has_next?
+  ch = reader.current_char
+  if !ch.ascii?
+    non_ascii << {reader.pos, ch, ch.ord}
+  end
+  reader.next_char
+end
+puts "Non-ASCII : #{non_ascii.map { |pos, c, ord| "@#{pos}='#{c}'(U+#{ord.to_s(16, upcase: true)})" }.join(", ")}"
+
+# 3. Indentation-stripping Crystal heredoc (<<-) & percent literals (%w, %i)
+keywords = %w[struct enum macro spawn select]
+phases = %i[parse semantic codegen link asyncify]
+
+banner = <<-BANNER
+  [HEREDOC] Keywords : #{keywords.join(", ")}
+  [HEREDOC] Pipeline : #{phases.map(&.to_s.upcase).join(" -> ")}
+  BANNER
+puts banner
 `,
     },
   },
@@ -537,6 +578,82 @@ end
 puts "1) #{validate_specimen("Wavellite", "Al3(PO4)2(OH,F)3", 3.5)}"
 puts "2) #{validate_specimen("InvalidFormula", "2SiO2", 5.0)}"
 puts "3) #{validate_specimen("Unobtainium", "Uo3", 14.5)}"
+`,
+    },
+  },
+  {
+    id: 'delegation_visibility_hooks',
+    category: 'oop_types',
+    label: 'Delegation, def_equals_and_hash & previous_def',
+    summary: 'Forwards methods with delegate, synthesizes value equality/cloning, and wraps methods in-place via previous_def.',
+    tags: ['delegate', 'def_equals_and_hash', 'previous_def', 'def_clone'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# 1. Synthesized Structural Equality, Hashing & Deep Cloning
+class EndpointConfig
+  property host : String
+  property port : Int32
+  property tags : Array(String)
+
+  def initialize(@host : String, @port : Int32, @tags : Array(String) = [] of String)
+  end
+
+  def_equals_and_hash @host, @port, @tags
+  def_clone
+end
+
+ep1 = EndpointConfig.new("127.0.0.1", 8080, ["wasm", "http"])
+ep2 = ep1.clone
+ep2.tags << "mutated-copy"
+puts "Clone isolated? ep1.tags=#{ep1.tags} vs ep2.tags=#{ep2.tags} (equal?=#{ep1 == ep2})"
+puts "Structural == ? #{ep1 == EndpointConfig.new("127.0.0.1", 8080, ["wasm", "http"])}"
+
+# 2. Zero-boilerplate composition via 'delegate' + 'protected' visibility
+class PacketQueue
+  @frames = [] of String
+
+  delegate size, empty?, first?, to: @frames
+
+  def enqueue(payload : String) : self
+    @frames << normalize(payload)
+    self
+  end
+
+  protected def drain_into(other : PacketQueue) : Int32
+    moved = @frames.size
+    other.ingest_raw(@frames)
+    @frames.clear
+    moved
+  end
+
+  protected def ingest_raw(items : Array(String)) : Nil
+    @frames.concat(items)
+  end
+
+  private def normalize(s : String) : String
+    s.strip.upcase
+  end
+end
+
+# 3. Reopening a method in-place with Crystal's 'previous_def'
+class PacketQueue
+  getter enqueued_total : Int32 = 0
+
+  def enqueue(payload : String) : self
+    @enqueued_total += 1
+    previous_def("[##{@enqueued_total}] #{payload}")
+  end
+
+  def transfer_to(peer : PacketQueue) : Int32
+    drain_into(peer)
+  end
+end
+
+src = PacketQueue.new.enqueue("syn").enqueue("ack")
+dst = PacketQueue.new
+moved = src.transfer_to(dst)
+puts "Transferred #{moved} frames -> src.empty?=#{src.empty?}, dst.size=#{dst.size}, dst.first=#{dst.first?}"
 `,
     },
   },
@@ -933,6 +1050,80 @@ puts "Call Sites      : #{inspector.calls.join(", ")}"
 `,
     },
   },
+  {
+    id: 'macro_hooks_method_missing',
+    category: 'metaprogramming',
+    label: 'Compile-Time Hooks (inherited & method_missing)',
+    summary: 'Auto-registers plugin subclasses via macro inherited and compiles a type-checked finder DSL with method_missing.',
+    tags: ['macro inherited', 'method_missing', 'hygienic %var', 'DSL'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# 1. Automatic subclass plugin registry using 'macro inherited'
+abstract class TransformPass
+  @@passes = [] of -> TransformPass
+
+  def self.register(&factory : -> TransformPass) : Nil
+    @@passes << factory
+  end
+
+  def self.build_pipeline : Array(TransformPass)
+    @@passes.map(&.call)
+  end
+
+  macro inherited
+    TransformPass.register { {{@type}}.new.as(TransformPass) }
+  end
+
+  abstract def apply(text : String) : String
+end
+
+class TrimWhitespacePass < TransformPass
+  def apply(text : String) : String
+    text.strip.gsub(/\\s+/, " ")
+  end
+end
+
+class SlugifyPass < TransformPass
+  def apply(text : String) : String
+    text.downcase.gsub(/[^a-z0-9]+/, "-").strip('-')
+  end
+end
+
+raw = "  Sol.Vin // Wavellite   Crystal 1.20!  "
+slug = TransformPass.build_pipeline.reduce(raw) { |acc, pass| pass.apply(acc) }
+puts "Auto-Registered Passes (#{TransformPass.build_pipeline.map(&.class.name).join(" -> ")}): #{slug}"
+
+# 2. Compile-time typed finder DSL via 'macro method_missing' + hygienic %temp variables
+record SpecimenRow, name : String, system : String, mohs : Float64
+
+struct SpecimenTable
+  def initialize(@rows : Array(SpecimenRow))
+  end
+
+  macro method_missing(call)
+    {% name_str = call.name.stringify %}
+    {% if name_str.starts_with?("find_by_") %}
+      {% field = name_str[8..-1].id %}
+      %needle = {{call.args[0]}}
+      @rows.select { |r| r.{{field}} == %needle }
+    {% else %}
+      {% raise "Unsupported SpecimenTable query method: #{call.name}" %}
+    {% end %}
+  end
+end
+
+table = SpecimenTable.new([
+  SpecimenRow.new("Wavellite", "Orthorhombic", 3.5),
+  SpecimenRow.new("Topaz", "Orthorhombic", 8.0),
+  SpecimenRow.new("Citrine", "Trigonal", 7.0),
+])
+
+ortho = table.find_by_system("Orthorhombic")
+puts "find_by_system('Orthorhombic') -> #{ortho.map { |r| "#{r.name}(#{r.mohs})" }.join(", ")}"
+`,
+    },
+  },
 
   // ===========================================================================
   // 4. CONCURRENCY & COOPERATIVE FIBERS
@@ -1016,6 +1207,88 @@ end
 puts "Completed atomic operations: #{total_ops.get}"
 results.keys.sort!.each do |id|
   puts "  Worker ##{id} -> sum_of_squares = #{results[id]}"
+end
+`,
+    },
+  },
+  {
+    id: 'actor_pipeline_channels',
+    category: 'concurrency',
+    label: 'Multi-Stage Channel Pipeline & Stateful Actor',
+    summary: 'Streams work across closed Channels (receive?) into a lock-free message-passing Actor fiber.',
+    tags: ['Actor', 'Channel#close', 'receive?', 'pipeline'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Lock-free Actor encapsulating mutable state behind typed message structs
+record AddMetric, bucket : String, delta : Int64
+record SnapshotMetrics, reply : Channel(Hash(String, Int64))
+alias LedgerMsg = AddMetric | SnapshotMetrics
+
+class TelemetryActor
+  @inbox = Channel(LedgerMsg).new(16)
+
+  def initialize
+    spawn(name: "telemetry-actor") do
+      counts = Hash(String, Int64).new(0_i64)
+      while msg = @inbox.receive?
+        case msg
+        in AddMetric
+          counts[msg.bucket] += msg.delta
+        in SnapshotMetrics
+          msg.reply.send(counts.dup)
+        end
+      end
+    end
+  end
+
+  def record(bucket : String, delta : Int64) : Nil
+    @inbox.send(AddMetric.new(bucket, delta))
+  end
+
+  def snapshot : Hash(String, Int64)
+    ch = Channel(Hash(String, Int64)).new(1)
+    @inbox.send(SnapshotMetrics.new(ch))
+    ch.receive
+  end
+
+  def shutdown : Nil
+    @inbox.close
+  end
+end
+
+actor = TelemetryActor.new
+jobs_ch = Channel(Tuple(String, Int32)).new(8)
+workers_done = Channel(Nil).new(3)
+
+# Stage 1: Producer streams 12 jobs and closes jobs_ch
+spawn do
+  categories = ["parse", "codegen", "link"]
+  12.times do |i|
+    jobs_ch.send({categories[i % 3], (i + 1) * 10})
+  end
+  jobs_ch.close
+end
+
+# Stage 2: 3 parallel worker fibers drain jobs_ch via receive? until closed
+3.times do
+  spawn do
+    while job = jobs_ch.receive?
+      bucket, cost = job
+      Fiber.yield
+      actor.record(bucket, cost.to_i64)
+    end
+    workers_done.send(nil)
+  end
+end
+
+3.times { workers_done.receive }
+totals = actor.snapshot
+actor.shutdown
+
+puts "Actor Pipeline Totals (sum=#{totals.values.sum}):"
+totals.keys.sort!.each do |k|
+  puts "  #{k.ljust(8)} => #{totals[k]} units"
 end
 `,
     },
@@ -1382,6 +1655,112 @@ end
 `,
     },
   },
+  {
+    id: 'ini_prettyprint_path',
+    category: 'stdlib',
+    label: 'INI Config, POSIX Path & PrettyPrint Formatter',
+    summary: 'Builds and parses INI sections, normalizes Path objects, and formats recursive trees with PrettyPrint.',
+    tags: ['INI', 'Path', 'PrettyPrint', 'formatting'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "ini"
+require "pretty_print"
+
+# 1. INI generation & parsing
+ini_text = INI.build({
+  "compiler" => {
+    "target" => "wasm32-unknown-emscripten",
+    "llvm"   => "24",
+  },
+  "runtime" => {
+    "asyncify" => "true",
+    "pty"      => "xterm.js",
+  },
+}, space: true)
+
+parsed = INI.parse(ini_text)
+puts "INI Sections: #{parsed.keys} -> target=#{parsed["compiler"]["target"]}, pty=#{parsed["runtime"]["pty"]}"
+
+# 2. Cross-platform Path normalization & decomposition
+raw_path = Path.posix("/work/project/src/../lib/opal/src/opal.cr")
+clean = raw_path.normalize
+puts "Normalized  : #{clean} (parent=#{clean.dirname}, stem=#{clean.stem}, ext=#{clean.extension})"
+
+# 3. Width-aware Wadler/Lindig structural layout via PrettyPrint
+class PlanNode
+  getter op : String
+  getter children : Array(PlanNode)
+
+  def initialize(@op : String, @children = [] of PlanNode)
+  end
+
+  def pretty_print(pp : PrettyPrint) : Nil
+    pp.group(2, "#{@op}(", ")") do
+      if @children.empty?
+        pp.text "leaf"
+      else
+        pp.breakable ""
+        @children.each_with_index do |child, idx|
+          if idx > 0
+            pp.text ","
+            pp.breakable " "
+          end
+          child.pretty_print(pp)
+        end
+      end
+    end
+  end
+end
+
+plan = PlanNode.new("LinkWasm", [
+  PlanNode.new("CodegenLLVM24", [PlanNode.new("TypeInfer"), PlanNode.new("Monomorphize")]),
+  PlanNode.new("BinaryenAsyncify"),
+])
+
+puts "\\n--- PrettyPrint (width: 42) ---"
+PrettyPrint.format(plan, STDOUT, 42)
+puts
+`,
+    },
+  },
+  {
+    id: 'html_mime_bsearch',
+    category: 'stdlib',
+    label: 'HTML Escaping, MIME Registry & Binary Search',
+    summary: 'Sanitizes untrusted HTML entities, queries and extends MIME media types, and runs O(log N) Array#bsearch.',
+    tags: ['HTML', 'MIME', 'bsearch', 'security'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "html"
+require "mime"
+
+# 1. Safe HTML entity escaping & unescaping
+raw_snippet = %(<script>alert("xss & 'quotes'")</script>)
+escaped = HTML.escape(raw_snippet)
+puts "Escaped  : #{escaped}"
+puts "Restored : #{HTML.unescape(escaped) == raw_snippet}"
+
+# 2. MIME media-type lookup & custom extension registration
+MIME.register(".cr", "text/x-crystal")
+["index.html", "wavellite_compiler.wasm", "main.cr", "archive.zip", "custom.unknown"].each do |fname|
+  media = MIME.from_filename?(fname) || "application/octet-stream (fallback)"
+  puts "  MIME(#{fname.ljust(24)}) => #{media}"
+end
+
+# 3. O(log N) monotonic binary search via Array#bsearch & Range#bsearch
+thresholds = [50, 120, 250, 500, 1000, 2500]
+first_ge_300 = thresholds.bsearch { |x| x >= 300 }
+idx_ge_300 = thresholds.bsearch_index { |x| x >= 300 }
+puts "\\nbsearch >= 300 : value=#{first_ge_300} at index=#{idx_ge_300}"
+
+# Continuous floating-point cube root of 42.0 via Range#bsearch
+cube_root_42 = (0.0..10.0).bsearch { |x| x * x * x >= 42.0 }.not_nil!
+puts "cbrt(42.0)     : #{cube_root_42.round(8)} (check^3=#{(cube_root_42 ** 3).round(6)})"
+`,
+    },
+  },
 
   // ===========================================================================
   // 6. LOW-LEVEL MEMORY & C ABI INTEROP
@@ -1473,6 +1852,52 @@ cmp = ->(a : Void*, b : Void*) : Int32 {
 LibWasmC.qsort(items.to_unsafe.as(Void*), items.size, sizeof(LibWasmC::Pair), cmp)
 puts "Sorted via C qsort  -> #{items.map { |p| "##{p.key}:#{p.weight}" }.join(", ")}"
 puts "LibWasmC.hypot(3,4) -> #{LibWasmC.hypot(3.0, 4.0)}"
+`,
+    },
+  },
+  {
+    id: 'bitfields_wrapping_intrinsics',
+    category: 'low_level',
+    label: 'Bit Intrinsics, Wrapping Math & FNV-1a Bytes',
+    summary: 'LLVM Wasm bit-manipulation intrinsics (popcount/clz/ctz/rotl/bswap), wrapping operators, and 64-bit FNV-1a.',
+    tags: ['Intrinsics', 'popcount', 'wrapping &*', 'FNV-1a'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# 1. LLVM / WebAssembly hardware integer bit intrinsics
+word = 0x00F0_A5C0_u32
+puts "Word         : 0x#{word.to_s(16, precision: 8, upcase: true)}"
+puts "popcount     : #{word.popcount} set bits"
+puts "clz / ctz    : leading_zeros=#{word.leading_zeros_count}, trailing_zeros=#{word.trailing_zeros_count}"
+puts "bit_length   : #{word.bit_length} | rotate_left(8)=0x#{word.rotate_left(8).to_s(16, precision: 8, upcase: true)}"
+puts "byte_swap    : 0x#{word.byte_swap.to_s(16, precision: 8, upcase: true)}"
+
+# 2. Checked arithmetic (OverflowError) vs explicit wrapping (&+, &-, &*)
+max_u8 = UInt8::MAX
+checked_status = begin
+  _ = max_u8 + 1_u8
+  "unexpected"
+rescue OverflowError
+  "caught OverflowError on 255_u8 + 1_u8"
+end
+puts "Checked (+)  : #{checked_status}"
+puts "Wrapping(&+) : 255_u8 &+ 1_u8 = #{max_u8 &+ 1_u8}"
+
+# 3. Allocation-free 64-bit FNV-1a hash using wrapping '&*' over Bytes
+def fnv1a_64(data : Bytes) : UInt64
+  hash = 0xcbf29ce484222325_u64
+  prime = 0x00000100000001b3_u64
+  data.each do |byte|
+    hash ^= byte.to_u64
+    hash = hash &* prime
+  end
+  hash
+end
+
+["", "crystal", "wavellite-wasm32"].each do |s|
+  digest = fnv1a_64(s.to_slice)
+  puts "  FNV-1a(#{s.inspect.ljust(19)}) => 0x#{digest.to_s(16, precision: 16, upcase: true)}"
+end
 `,
     },
   },
@@ -1621,18 +2046,39 @@ server.close
     files: {
       'main.cr': `require "socket"
 
-done = Channel(Nil).new
+# Dedicated fiber helper binds each accepted TCPSocket to its own parameter
+def spawn_tcp_echo_handler(client : TCPSocket) : Nil
+  spawn do
+    begin
+      if line = client.gets
+        client.puts "TCP_ACK(#{line.strip.reverse})"
+      end
+    rescue IO::Error
+    ensure
+      client.close rescue nil
+    end
+  end
+end
+
+def spawn_tcp_client_probe(word : String, out_ch : Channel(String)) : Nil
+  spawn do
+    TCPSocket.open("127.0.0.1", 9001) do |sock|
+      sock.puts(word)
+      out_ch.send("#{word} -> #{sock.gets}")
+    end
+  end
+end
+
+udp_done = Channel(Nil).new(1)
 
 # 1. Multi-Fiber TCP Echo Server on 127.0.0.1:9001
 tcp_server = TCPServer.new("127.0.0.1", 9001)
 spawn do
-  while client = tcp_server.accept?
-    spawn do
-      if line = client.gets
-        client.puts "TCP_ACK(#{line.strip.reverse})"
-      end
-      client.close
+  begin
+    while client = tcp_server.accept?
+      spawn_tcp_echo_handler(client)
     end
+  rescue IO::Error
   end
 end
 
@@ -1642,21 +2088,19 @@ udp_server.bind("127.0.0.1", 9002)
 spawn do
   msg, sender = udp_server.receive
   udp_server.send("UDP_PONG:#{msg.upcase}", to: sender)
-  done.send(nil)
+  udp_done.send(nil)
 end
+
+Fiber.yield
 
 # Test TCP roundtrip across 3 concurrent client fibers
 tcp_results = Channel(String).new(3)
 ["wavellite", "crystal", "asyncify"].each do |word|
-  spawn do
-    TCPSocket.open("127.0.0.1", 9001) do |sock|
-      sock.puts(word)
-      tcp_results.send("#{word} -> #{sock.gets}")
-    end
-  end
+  spawn_tcp_client_probe(word, tcp_results)
 end
 
-3.times { puts "[TCP] #{tcp_results.receive}" }
+replies = Array.new(3) { tcp_results.receive }.sort!
+replies.each { |line| puts "[TCP] #{line}" }
 
 # Test UDP datagram roundtrip
 udp_client = UDPSocket.new
@@ -1665,10 +2109,103 @@ udp_client.send("mineral-telemetry-ok")
 reply, _addr = udp_client.receive
 puts "[UDP] #{reply}"
 
-done.receive
+udp_done.receive
 udp_client.close
 udp_server.close
 tcp_server.close
+`,
+    },
+  },
+  {
+    id: 'dual_tcp_udp_interactive',
+    category: 'networking',
+    label: 'Live Dual TCP (:9090) & UDP (:9091) KV Server',
+    summary: 'Binds both a stateful line-protocol TCP KV server (:9090) and UDP telemetry responder (:9091) for live Network tab testing.',
+    tags: ['TCPServer :9090', 'UDPSocket :9091', 'interactive', 'multi-port'],
+    interactive: true,
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "socket"
+
+store = {
+  "mineral" => "Wavellite",
+  "system"  => "Orthorhombic",
+  "mohs"    => "3.5",
+}
+ops_count = 0
+
+def handle_kv_session(client : TCPSocket, store : Hash(String, String), on_op : -> Int32) : Nil
+  spawn do
+    begin
+      while raw = client.gets
+        parts = raw.strip.split(' ', 3)
+        cmd = (parts[0]? || "").upcase
+        seq = on_op.call
+        reply = case cmd
+                when "PING"
+                  "PONG (op ##{seq})"
+                when "GET"
+                  key = parts[1]? || ""
+                  val = store[key]?
+                  val ? "VALUE #{key}=#{val}" : "ERR missing '#{key}'"
+                when "SET"
+                  key = parts[1]? || ""
+                  val = parts[2]? || ""
+                  if key.empty?
+                    "ERR usage: SET <key> <val>"
+                  else
+                    store[key] = val
+                    "OK #{key}=#{val} (keys=#{store.size})"
+                  end
+                when "KEYS"
+                  "KEYS #{store.keys.sort.join(",")}"
+                else
+                  "COMMANDS: PING | KEYS | GET <k> | SET <k> <v>"
+                end
+        puts "[TCP :9090] #{raw.strip} -> #{reply}"
+        client.puts(reply)
+      end
+    rescue IO::Error
+    ensure
+      client.close rescue nil
+    end
+  end
+end
+
+tcp_server = TCPServer.new("127.0.0.1", 9090)
+udp_server = UDPSocket.new
+udp_server.bind("127.0.0.1", 9091)
+
+bump_op = -> : Int32 { ops_count += 1; ops_count }
+
+spawn do
+  begin
+    while client = tcp_server.accept?
+      puts "[TCP :9090] Client connected"
+      handle_kv_session(client, store, bump_op)
+    end
+  rescue IO::Error
+  end
+end
+
+puts "[SERVER] Dual virtual sockets listening:"
+puts "  1) TCP 127.0.0.1:9090 -> Raw TCP KV commands (PING, KEYS, GET mineral, SET hardness 3.5)"
+puts "  2) UDP 127.0.0.1:9091 -> UDP Datagram telemetry (STATS or any payload)"
+puts "[HINT] Click a port chip above or open [ NETWORK ] to test [ RAW TCP ] and [ UDP DATAGRAM ]!"
+
+loop do
+  msg, sender = udp_server.receive
+  seq = bump_op.call
+  clean = msg.strip
+  out = if clean.upcase == "STATS"
+          "UDP_STATS keys=#{store.size} ops=#{seq}"
+        else
+          "UDP_ACK[##{seq}] len=#{clean.bytesize} payload=#{clean.upcase}"
+        end
+  puts "[UDP :9091] #{clean.inspect} -> #{out}"
+  udp_server.send(out, to: sender)
+end
 `,
     },
   },

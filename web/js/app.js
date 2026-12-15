@@ -222,7 +222,12 @@ const state = {
   mountedShardFiles: {},
   installedShards: [],
   syncedShardYml: null,
+  activePanel: 'output',
+  ptyWaitingInput: false,
   listeningPorts: new Map(),
+  runPortHistory: new Map(),
+  selectedNetPortKey: null,
+  lastRunHadFiberError: false,
   netMode: 'http',
 };
 
@@ -232,6 +237,7 @@ const el = {
   btnRun: document.getElementById('btn-run'),
   btnRunLabel: document.getElementById('btn-run-label'),
   btnStop: document.getElementById('btn-stop'),
+  btnStopLabel: document.getElementById('btn-stop-label'),
   btnFormat: document.getElementById('btn-format'),
   chkRelease: document.getElementById('chk-release'),
   btnExamplesModal: document.getElementById('btn-examples-modal'),
@@ -284,7 +290,10 @@ const el = {
   panelDiagnostics: document.getElementById('panel-diagnostics'),
   panelStages: document.getElementById('panel-stages'),
   panelStdin: document.getElementById('panel-stdin'),
+  terminalPortsStrip: document.getElementById('terminal-ports-strip'),
+  terminalPortsList: document.getElementById('terminal-ports-list'),
   terminalOutput: document.getElementById('terminal-output'),
+  netPortsTitle: document.getElementById('net-ports-title'),
   netPortsList: document.getElementById('net-ports-list'),
   netModeBtns: Array.from(document.querySelectorAll('.net-mode-btn')),
   netViewHttp: document.getElementById('net-view-http'),
@@ -376,8 +385,63 @@ function setBusy(mode) {
   state.busyMode = mode;
   const isRunOrCompile = mode === 'compiling' || mode === 'running' || mode === 'shards';
   el.btnRun.classList.toggle('hidden', isRunOrCompile);
+  el.btnRun.disabled = mode === 'formatting';
   el.btnStop.classList.toggle('hidden', !isRunOrCompile);
+  if (el.btnStopLabel) {
+    el.btnStopLabel.textContent = '[ STOP ]';
+  }
+  if (mode === 'shards') {
+    el.btnStop.title = 'Cancel shard resolution';
+  } else if (mode === 'compiling') {
+    el.btnStop.title = 'Cancel WebAssembly compilation';
+  } else if (mode === 'running') {
+    el.btnStop.title = 'Stop running WebAssembly sandbox';
+  } else {
+    el.btnStop.title = 'Stop active build or running program';
+  }
   el.btnFormat.disabled = mode !== null;
+}
+
+function syncRuntimeStatusUI() {
+  if (state.busyMode === 'shards') {
+    setStatus('busy', 'Syncing Shards…');
+    el.runExitBadge.className = 'exit-badge exit-idle';
+    el.runExitBadge.textContent = 'Syncing Shards…';
+    return;
+  }
+  if (state.busyMode === 'compiling') {
+    setStatus('busy', state.compilerReady ? 'Compiling…' : 'Booting & Compiling…');
+    el.runExitBadge.className = 'exit-badge exit-idle';
+    el.runExitBadge.textContent = 'Compiling…';
+    return;
+  }
+  if (state.busyMode === 'formatting') {
+    setStatus('busy', 'Formatting…');
+    return;
+  }
+  if (state.busyMode === 'running') {
+    const portCount = state.listeningPorts.size;
+    if (portCount > 0) {
+      const summary = Array.from(state.listeningPorts.values())
+        .map((info) => `${info.proto.toUpperCase()} :${info.port}`)
+        .join(', ');
+      setStatus('busy', `Listening (${summary})`);
+      el.runExitBadge.className = 'exit-badge exit-ok';
+      el.runExitBadge.textContent = `Listening (${portCount})`;
+    } else if (state.ptyRaw) {
+      setStatus('busy', 'Interactive TUI (Raw PTY)');
+      el.runExitBadge.className = 'exit-badge exit-ok';
+      el.runExitBadge.textContent = 'Running TUI';
+    } else if (state.ptyWaitingInput) {
+      setStatus('busy', 'Waiting for STDIN…');
+      el.runExitBadge.className = 'exit-badge exit-idle';
+      el.runExitBadge.textContent = 'Awaiting STDIN';
+    } else {
+      setStatus('busy', 'Running WASM…');
+      el.runExitBadge.className = 'exit-badge exit-idle';
+      el.runExitBadge.textContent = 'Running…';
+    }
+  }
 }
 
 function updatePtyModePill() {
@@ -393,6 +457,7 @@ function updateHeaderPrompt() {
 }
 
 function switchOutputPanel(panelName) {
+  state.activePanel = panelName;
   for (const btn of el.panelTabs) {
     btn.classList.toggle('active', btn.dataset.panel === panelName);
   }
@@ -652,7 +717,7 @@ async function syncWorkspaceShards({ forceRefresh = false } = {}) {
 
   const prevBusy = state.busyMode;
   if (!prevBusy) setBusy('shards');
-  setStatus('busy', 'Syncing Shards…');
+  syncRuntimeStatusUI();
   el.progressStrip.classList.remove('hidden');
   el.progressBarFill.style.width = '35%';
 
@@ -677,10 +742,12 @@ async function syncWorkspaceShards({ forceRefresh = false } = {}) {
     writeTerminal(`\n[Shards Error] ${msg}\n`, 'stderr');
     return false;
   } finally {
-    if (!prevBusy) {
+    if (!prevBusy && state.busyMode === 'shards') {
       setBusy(null);
       el.progressStrip.classList.add('hidden');
       if (state.compilerReady) setStatus('ready', 'Ready');
+      el.runExitBadge.className = 'exit-badge exit-idle';
+      el.runExitBadge.textContent = 'Idle';
     }
   }
 }
@@ -761,29 +828,108 @@ function pushNetPacket(pktType, id, payloadBytes) {
   }
 }
 
-function renderListeningPorts() {
-  const count = state.listeningPorts.size;
-  el.netBadge.textContent = String(count);
-  el.netBadge.classList.toggle('hidden', count === 0);
+function selectVirtualPort(info, jumpToNetwork = false) {
+  if (!info) return;
+  const key = info.key || `${info.proto}:${info.port}`;
+  state.selectedNetPortKey = key;
+  el.netHttpPort.value = String(info.port);
+  el.netStreamPort.value = String(info.port);
+  if (info.proto === 'udp') {
+    setNetworkMode('udp');
+  } else if (info.proto === 'tcp' && state.netMode === 'udp') {
+    setNetworkMode('http');
+  }
+  renderListeningPorts();
+  if (jumpToNetwork) {
+    switchOutputPanel('network');
+  }
+}
 
-  if (count === 0) {
-    el.netPortsList.innerHTML = '<span class="net-empty-ports">None active (start a <code>TCPServer</code>, <code>HTTP::Server</code>, or <code>UDPSocket</code>)</span>';
+function renderListeningPorts() {
+  const liveCount = state.listeningPorts.size;
+  el.netBadge.textContent = String(liveCount);
+  el.netBadge.classList.toggle('hidden', liveCount === 0);
+
+  if (el.terminalPortsStrip && el.terminalPortsList) {
+    const wasHidden = el.terminalPortsStrip.classList.contains('hidden');
+    const shouldHide = liveCount === 0;
+    el.terminalPortsStrip.classList.toggle('hidden', shouldHide);
+    el.terminalPortsList.innerHTML = '';
+
+    if (liveCount > 0) {
+      for (const info of state.listeningPorts.values()) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'net-port-chip' + (state.selectedNetPortKey === info.key ? ' active' : '');
+        chip.title = `Inspect ${info.proto.toUpperCase()} 127.0.0.1:${info.port} in Network tab`;
+        chip.innerHTML = `<span class="port-state-dot"></span>${uiSvg('plug')}<span>[ ${info.proto.toUpperCase()} 127.0.0.1:${info.port} ]</span>`;
+        chip.addEventListener('click', () => selectVirtualPort(info, true));
+        el.terminalPortsList.appendChild(chip);
+      }
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'mini-btn';
+      jumpBtn.textContent = '[ OPEN NETWORK TAB ]';
+      jumpBtn.addEventListener('click', () => switchOutputPanel('network'));
+      el.terminalPortsList.appendChild(jumpBtn);
+    }
+
+    if (wasHidden !== shouldHide && !el.panelOutput.classList.contains('hidden') && fitAddon && xterm) {
+      requestAnimationFrame(() => {
+        try {
+          fitAddon.fit();
+          syncTerminalSizeToSab();
+        } catch (_) {}
+      });
+    }
+  }
+
+  if (liveCount > 0) {
+    if (el.netPortsTitle) {
+      el.netPortsTitle.textContent = `[ LISTENING VIRTUAL PORTS (${liveCount} LIVE) ]:`;
+    }
+    el.netPortsList.innerHTML = '';
+    for (const info of state.listeningPorts.values()) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'net-port-chip' + (state.selectedNetPortKey === info.key ? ' active' : '');
+      chip.innerHTML = `<span class="port-state-dot"></span>${uiSvg('plug')}<span>[ ${info.proto.toUpperCase()} 127.0.0.1:${info.port} ]</span>`;
+      chip.addEventListener('click', () => selectVirtualPort(info, false));
+      el.netPortsList.appendChild(chip);
+    }
+    for (const info of state.runPortHistory.values()) {
+      if (state.listeningPorts.has(info.key)) continue;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'net-port-chip port-closed' + (state.selectedNetPortKey === info.key ? ' active' : '');
+      chip.innerHTML = `<span class="port-state-dot"></span>${uiSvg('plug')}<span>[ ${info.proto.toUpperCase()} 127.0.0.1:${info.port} (CLOSED) ]</span>`;
+      chip.addEventListener('click', () => selectVirtualPort(info, false));
+      el.netPortsList.appendChild(chip);
+    }
     return;
   }
 
-  el.netPortsList.innerHTML = '';
-  for (const info of state.listeningPorts.values()) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'net-port-chip';
-    chip.innerHTML = `${uiSvg('plug')} <span>[ ${info.proto.toUpperCase()} :${info.port} ]</span>`;
-    chip.addEventListener('click', () => {
-      el.netHttpPort.value = String(info.port);
-      el.netStreamPort.value = String(info.port);
-      if (info.proto === 'udp') setNetworkMode('udp');
-    });
-    el.netPortsList.appendChild(chip);
+  if (state.runPortHistory.size > 0) {
+    if (el.netPortsTitle) {
+      el.netPortsTitle.textContent = `[ VIRTUAL PORTS (${state.runPortHistory.size} BOUND IN LAST RUN — CLOSED) ]:`;
+    }
+    el.netPortsList.innerHTML = '';
+    for (const info of state.runPortHistory.values()) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'net-port-chip port-closed' + (state.selectedNetPortKey === info.key ? ' active' : '');
+      chip.innerHTML = `<span class="port-state-dot"></span>${uiSvg('plug')}<span>[ ${info.proto.toUpperCase()} 127.0.0.1:${info.port} (CLOSED) ]</span>`;
+      chip.addEventListener('click', () => selectVirtualPort(info, false));
+      el.netPortsList.appendChild(chip);
+    }
+    return;
   }
+
+  if (el.netPortsTitle) {
+    el.netPortsTitle.textContent = '[ LISTENING VIRTUAL PORTS ]:';
+  }
+  el.netPortsList.innerHTML =
+    '<span class="net-empty-ports">None active (start a <code>TCPServer</code>, <code>HTTP::Server</code>, or <code>UDPSocket</code>)</span>';
 }
 
 function setNetworkMode(mode) {
@@ -990,6 +1136,10 @@ function connectUiStreamSession() {
   const mode = state.netMode;
 
   if (mode === 'ws') {
+    if (!state.listeningPorts.has(`tcp:${port}`)) {
+      appendStreamLog(`[WS] Connection refused — no HTTP/WebSocket server listening on localhost:${port}`);
+      return;
+    }
     let wsPath = (el.netStreamPath.value || '/ws').trim();
     if (!wsPath.startsWith('/')) wsPath = '/' + wsPath;
     const handshake =
@@ -1005,10 +1155,14 @@ function connectUiStreamSession() {
     payload[1] = (port >> 8) & 0xff;
     payload.set(hsBytes, 2);
 
-    activeUiStreamSession = { connId, mode: 'ws', port, upgraded: false, buf: [] };
+    activeUiStreamSession = { connId, mode: 'ws', port, upgraded: false, buf: [], pendingSends: [] };
     pushNetPacket(1, connId, payload);
     appendStreamLog(`[WS] Connecting to ws://localhost:${port}${wsPath}…`);
   } else if (mode === 'tcp') {
+    if (!state.listeningPorts.has(`tcp:${port}`)) {
+      appendStreamLog(`[TCP] Connection refused — no TCPServer listening on 127.0.0.1:${port}`);
+      return;
+    }
     const payload = new Uint8Array(2);
     payload[0] = port & 0xff;
     payload[1] = (port >> 8) & 0xff;
@@ -1029,6 +1183,10 @@ function sendUiStreamPayload() {
   const msg = el.netStreamPayload.value || '';
   if (state.netMode === 'udp') {
     const dstPort = parseInt(el.netStreamPort.value, 10) || 9002;
+    if (!state.listeningPorts.has(`udp:${dstPort}`)) {
+      appendStreamLog(`[UDP] Dropped — no UDPSocket bound on 127.0.0.1:${dstPort}`);
+      return;
+    }
     const srcPort = 54321;
     const dataBytes = utf8Encoder.encode(msg);
     const pkt = new Uint8Array(4 + dataBytes.length);
@@ -1051,9 +1209,14 @@ function sendUiStreamPayload() {
   if (!activeUiStreamSession) return;
 
   if (activeUiStreamSession.mode === 'ws') {
-    const frame = buildMaskedWsFrame(1, utf8Encoder.encode(msg));
-    pushNetPacket(2, activeUiStreamSession.connId, frame);
-    appendStreamLog(`→ [WS] ${msg}`);
+    if (!activeUiStreamSession.upgraded) {
+      activeUiStreamSession.pendingSends.push(msg);
+      appendStreamLog(`→ [WS queued] ${msg}`);
+    } else {
+      const frame = buildMaskedWsFrame(1, utf8Encoder.encode(msg));
+      pushNetPacket(2, activeUiStreamSession.connId, frame);
+      appendStreamLog(`→ [WS] ${msg}`);
+    }
   } else {
     pushNetPacket(2, activeUiStreamSession.connId, utf8Encoder.encode(msg + '\n'));
     appendStreamLog(`→ [TCP] ${msg}`);
@@ -1092,6 +1255,14 @@ function handleUiStreamIncoming(connId, proto, bytes) {
       arr.splice(0, byteSep);
       activeUiStreamSession.upgraded = true;
       appendStreamLog('[WS] 101 Switching Protocols (Connected)');
+      if (Array.isArray(activeUiStreamSession.pendingSends) && activeUiStreamSession.pendingSends.length > 0) {
+        const queued = activeUiStreamSession.pendingSends.splice(0);
+        for (const qMsg of queued) {
+          const frame = buildMaskedWsFrame(1, utf8Encoder.encode(qMsg));
+          pushNetPacket(2, activeUiStreamSession.connId, frame);
+          appendStreamLog(`→ [WS] ${qMsg}`);
+        }
+      }
     } else {
       return;
     }
@@ -1398,7 +1569,9 @@ function ensureCompilerWorker() {
     const msg = e.data || {};
     if (msg.type === 'boot-status') {
       if (window.__wavelliteReloading) return;
-      setStatus('booting', msg.text);
+      if (!state.busyMode || !state.compilerReady) {
+        setStatus('booting', msg.text);
+      }
       el.progressStrip.classList.remove('hidden');
       el.progressStageLabel.textContent = msg.text;
       el.progressHeapLabel.textContent = `${msg.percent || 0}%`;
@@ -1415,8 +1588,11 @@ function ensureCompilerWorker() {
       if (!state.busyMode) {
         el.progressStrip.classList.add('hidden');
         setStatus('ready', msg.fromCache ? 'Ready (Cached WASM)' : 'Ready');
+      } else {
+        syncRuntimeStatusUI();
       }
     } else if (msg.type === 'progress') {
+      if (msg.requestId && msg.requestId !== state.activeRequestId) return;
       const rawName = msg.stageName || '';
       const parts = rawName.split('|');
       const baseName = parts[0] || 'Compiling';
@@ -1440,6 +1616,7 @@ function ensureCompilerWorker() {
       });
       renderStagesPanel();
     } else if (msg.type === 'diag') {
+      if (msg.requestId && msg.requestId !== state.activeRequestId) return;
       try {
         const d = JSON.parse(msg.diagJson);
         state.diagnostics.push(d);
@@ -1525,7 +1702,7 @@ function parseArgvString(raw) {
   return args;
 }
 
-function cleanupRunState() {
+function cleanupRunState({ preservePortHistory = false } = {}) {
   closeAllExternalWebSockets();
   for (const connId of Array.from(uiHttpSessions.keys())) {
     finalizeUiHttpSession(connId);
@@ -1534,6 +1711,14 @@ function cleanupRunState() {
   el.btnNetStreamClose.classList.add('hidden');
   if (state.netMode !== 'udp') el.btnNetStreamConnect.classList.remove('hidden');
   state.listeningPorts.clear();
+  if (!preservePortHistory) {
+    state.runPortHistory.clear();
+    state.selectedNetPortKey = null;
+  } else {
+    for (const entry of state.runPortHistory.values()) {
+      entry.open = false;
+    }
+  }
   renderListeningPorts();
   activePtySab = null;
   activePtyCtrl = null;
@@ -1548,7 +1733,9 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
     try { runnerWorker.terminate(); } catch (_) {}
     runnerWorker = null;
   }
-  cleanupRunState();
+  state.ptyWaitingInput = false;
+  state.lastRunHadFiberError = false;
+  cleanupRunState({ preservePortHistory: false });
 
   if (fitAddon && xterm && !el.panelOutput.classList.contains('hidden')) {
     try { fitAddon.fit(); } catch (_) {}
@@ -1570,9 +1757,7 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
   }
 
   setBusy('running');
-  setStatus('busy', 'Running WASM…');
-  el.runExitBadge.className = 'exit-badge exit-idle';
-  el.runExitBadge.textContent = 'Running…';
+  syncRuntimeStatusUI();
   el.runMetricsLabel.textContent = `Compiled in ${(compileMs / 1000).toFixed(2)}s`;
   if (xterm) xterm.focus();
 
@@ -1584,23 +1769,41 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
     if (msg.type === 'stdout') {
       writeTerminal(msg.text, 'stdout');
     } else if (msg.type === 'stderr') {
+      if (msg.text && msg.text.includes('Unhandled exception in spawn:')) {
+        state.lastRunHadFiberError = true;
+      }
       writeTerminal(msg.text, 'stderr');
     } else if (msg.type === 'pty-mode') {
       state.ptyRaw = Boolean(msg.raw);
       updatePtyModePill();
+      syncRuntimeStatusUI();
+    } else if (msg.type === 'pty-waiting') {
+      state.ptyWaitingInput = Boolean(msg.waiting);
+      syncRuntimeStatusUI();
     } else if (msg.type === 'net-port') {
       const key = `${msg.proto}:${msg.port}`;
       if (msg.open) {
+        const entry = { key, port: msg.port, proto: msg.proto, open: true };
         const wasEmpty = state.listeningPorts.size === 0;
-        state.listeningPorts.set(key, { port: msg.port, proto: msg.proto });
-        if (wasEmpty) {
-          el.netHttpPort.value = String(msg.port);
-          el.netStreamPort.value = String(msg.port);
+        state.listeningPorts.set(key, entry);
+        state.runPortHistory.set(key, Object.assign({}, entry));
+        if (wasEmpty || !state.selectedNetPortKey) {
+          selectVirtualPort(entry, false);
+        } else {
+          renderListeningPorts();
         }
       } else {
         state.listeningPorts.delete(key);
+        if (state.runPortHistory.has(key)) {
+          state.runPortHistory.get(key).open = false;
+        }
+        if (state.selectedNetPortKey === key && state.listeningPorts.size > 0) {
+          selectVirtualPort(state.listeningPorts.values().next().value, false);
+        } else {
+          renderListeningPorts();
+        }
       }
-      renderListeningPorts();
+      syncRuntimeStatusUI();
     } else if (msg.type === 'net-ui-data') {
       handleUiStreamIncoming(msg.connId, msg.proto, new Uint8Array(msg.bytes));
     } else if (msg.type === 'net-ui-close') {
@@ -1659,13 +1862,23 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
         try { ws.close(); } catch (_) {}
       }
     } else if (msg.type === 'exit') {
+      state.ptyWaitingInput = false;
       resetTerminalModes();
-      cleanupRunState();
+      cleanupRunState({ preservePortHistory: true });
       setBusy(null);
-      setStatus('ready', 'Ready');
-      const ok = msg.exitCode === 0;
-      el.runExitBadge.className = 'exit-badge ' + (ok ? 'exit-ok' : 'exit-fail');
-      el.runExitBadge.textContent = `Exit ${msg.exitCode}`;
+      if (msg.exitCode === 0 && !state.lastRunHadFiberError) {
+        setStatus('ready', 'Ready');
+        el.runExitBadge.className = 'exit-badge exit-ok';
+        el.runExitBadge.textContent = 'Exit 0';
+      } else if (msg.exitCode === 0 && state.lastRunHadFiberError) {
+        setStatus('error', 'Fiber Exception');
+        el.runExitBadge.className = 'exit-badge exit-fail';
+        el.runExitBadge.textContent = 'Exit 0 (Fiber Error)';
+      } else {
+        setStatus('error', `Exited (${msg.exitCode})`);
+        el.runExitBadge.className = 'exit-badge exit-fail';
+        el.runExitBadge.textContent = `Exit ${msg.exitCode}`;
+      }
       el.runMetricsLabel.textContent = `Compile: ${(compileMs / 1000).toFixed(2)}s • Run: ${msg.runtimeMs.toFixed(1)} ms`;
       if (!state.rawTerminalText) {
         writeTerminal('(Program exited with 0 bytes written to STDOUT)\r\n', 'sys');
@@ -1676,10 +1889,13 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
   };
 
   runnerWorker.onerror = (err) => {
+    state.ptyWaitingInput = false;
     resetTerminalModes();
-    cleanupRunState();
+    cleanupRunState({ preservePortHistory: true });
     setBusy(null);
     setStatus('error', 'Runtime Error');
+    el.runExitBadge.className = 'exit-badge exit-fail';
+    el.runExitBadge.textContent = 'Runtime Error';
     writeTerminal(`\r\n[Worker Error] ${err.message || err}\r\n`, 'stderr');
     try { runnerWorker.terminate(); } catch (_) {}
     runnerWorker = null;
@@ -1714,11 +1930,16 @@ async function triggerRun() {
   state.activeRequestId = reqId;
   state.diagnostics = [];
   state.stages.clear();
+  state.ptyWaitingInput = false;
+  state.lastRunHadFiberError = false;
+  cleanupRunState({ preservePortHistory: false });
   renderDiagnosticsPanel();
   renderStagesPanel();
   applyDiagnosticsToEditor();
   clearTerminal();
-  switchOutputPanel('output');
+  if (state.activePanel !== 'network') {
+    switchOutputPanel('output');
+  }
 
   state.stdin = el.stdinTextarea.value;
   state.argv = el.argvInput.value;
@@ -1729,6 +1950,7 @@ async function triggerRun() {
   if ('shard.yml' in state.files) {
     if (state.syncedShardYml !== state.files['shard.yml']) {
       setBusy('shards');
+      syncRuntimeStatusUI();
       const ok = await syncWorkspaceShards({ forceRefresh: false });
       if (reqId !== state.activeRequestId) return true;
       if (!ok) {
@@ -1746,11 +1968,8 @@ async function triggerRun() {
     renderInstalledShards();
   }
 
-  if (cancelView) Atomics.store(cancelView, 0, 0);
   setBusy('compiling');
-  setStatus('busy', state.compilerReady ? 'Compiling…' : 'Booting & Compiling…');
-  el.runExitBadge.className = 'exit-badge exit-idle';
-  el.runExitBadge.textContent = 'Compiling…';
+  syncRuntimeStatusUI();
 
   const mergedBuildFiles = Object.assign({}, state.mountedShardFiles, state.files);
   const w = ensureCompilerWorker();
@@ -1768,13 +1987,15 @@ async function triggerRun() {
 
 function triggerStop() {
   if (!state.busyMode) return;
+  const cancelledId = state.activeRequestId;
   state.activeRequestId = ++state.requestSeq;
+  state.ptyWaitingInput = false;
 
   if (state.busyMode === 'running' && runnerWorker) {
     try { runnerWorker.terminate(); } catch (_) {}
     runnerWorker = null;
     resetTerminalModes();
-    cleanupRunState();
+    cleanupRunState({ preservePortHistory: true });
     setBusy(null);
     setStatus('ready', 'Stopped');
     el.runExitBadge.className = 'exit-badge exit-fail';
@@ -1793,8 +2014,8 @@ function triggerStop() {
   }
 
   if (state.busyMode === 'compiling') {
-    if (cancelView) {
-      Atomics.store(cancelView, 0, 1);
+    if (cancelView && cancelledId > 0) {
+      Atomics.store(cancelView, 0, cancelledId);
     } else if (compilerWorker) {
       try { compilerWorker.terminate(); } catch (_) {}
       compilerWorker = null;
@@ -1848,7 +2069,38 @@ async function triggerShare() {
   }, 1800);
 }
 
+function abortActiveWorkSilently() {
+  const prevBusy = state.busyMode;
+  const cancelledId = state.activeRequestId;
+  if (prevBusy) {
+    state.activeRequestId = ++state.requestSeq;
+  }
+  if (prevBusy === 'compiling' && cancelView && cancelledId > 0) {
+    Atomics.store(cancelView, 0, cancelledId);
+  }
+  if (runnerWorker) {
+    try { runnerWorker.terminate(); } catch (_) {}
+    runnerWorker = null;
+  }
+  state.ptyWaitingInput = false;
+  state.lastRunHadFiberError = false;
+  state.selectedNetPortKey = null;
+  resetTerminalModes();
+  cleanupRunState({ preservePortHistory: false });
+  if (prevBusy || state.compilerReady) {
+    el.progressStrip.classList.add('hidden');
+  }
+  setBusy(null);
+  el.runExitBadge.className = 'exit-badge exit-idle';
+  el.runExitBadge.textContent = 'Idle';
+  el.runMetricsLabel.textContent = '';
+  if (state.compilerReady) {
+    setStatus('ready', 'Ready');
+  }
+}
+
 function loadWorkspaceObject(ws) {
+  abortActiveWorkSilently();
   state.files = Object.assign({}, ws.files);
   const keys = Object.keys(state.files);
   const defaultCr = keys.find((k) => k.endsWith('.cr')) || keys[0];
@@ -1858,6 +2110,7 @@ function loadWorkspaceObject(ws) {
   state.stdin = ws.stdin || '';
   state.argv = ws.argv || '';
   state.diagnostics = [];
+  state.stages.clear();
   state.syncedShardYml = null;
   if (!('shard.yml' in state.files)) {
     state.mountedShardFiles = {};
@@ -1868,6 +2121,7 @@ function loadWorkspaceObject(ws) {
   el.stdinTextarea.value = state.stdin;
   el.argvInput.value = state.argv;
   renderDiagnosticsPanel();
+  renderStagesPanel();
   selectFileTab(state.activeFile);
 }
 

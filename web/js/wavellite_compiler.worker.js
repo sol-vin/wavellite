@@ -22,6 +22,28 @@ let cachedWasmBytes = null;
 let cachedKitBytes = null;
 let cachedBaseUrl = '';
 let lastCompilerHeapMb = 0;
+let activeCompilerWasmMemory = null;
+let activeBuildRequestId = 0;
+
+// Capture the compiler's exact WebAssembly.Memory export on instantiation so
+// heap recycling accurately tracks total WASM linear memory (GC + LLVM + LLD + MEMFS).
+const origWasmInstantiate = WebAssembly.instantiate.bind(WebAssembly);
+WebAssembly.instantiate = async function (source, imports) {
+  const res = await origWasmInstantiate(source, imports);
+  const inst = res && res.instance ? res.instance : res;
+  if (inst && inst.exports && inst.exports.memory instanceof WebAssembly.Memory) {
+    // Only record the large compiler module's memory (>= 64 MB initial), not Binaryen's
+    if (inst.exports.memory.buffer.byteLength >= 64 * 1024 * 1024) {
+      activeCompilerWasmMemory = inst.exports.memory;
+    }
+  }
+  return res;
+};
+
+function isCurrentRequestCancelled() {
+  if (!cancelView || activeBuildRequestId <= 0) return false;
+  return Atomics.load(cancelView, 0) >= activeBuildRequestId;
+}
 
 function sleepMs(ms) {
   return new Promise(function (resolve) {
@@ -38,6 +60,9 @@ function formatError(err) {
 }
 
 function getCompilerMemoryBytes(mod) {
+  if (activeCompilerWasmMemory && activeCompilerWasmMemory.buffer) {
+    return activeCompilerWasmMemory.buffer.byteLength;
+  }
   const mem =
     (mod && mod.HEAPU8) ||
     (mod && mod.wasmMemory) ||
@@ -451,14 +476,16 @@ async function ensureInitialized() {
   if (initPromise) return initPromise;
   initPromise = (async function () {
     self.__wavelliteWorkerCheckCancel = function () {
-      return cancelView ? Atomics.load(cancelView, 0) : 0;
+      return isCurrentRequestCancelled() ? 1 : 0;
     };
     self.__wavelliteWorkerOnProgress = function (stageIdx, totalStages, stageName, elapsedMs, heapMb) {
       if (typeof heapMb === 'number' && heapMb > 0) {
         lastCompilerHeapMb = heapMb;
       }
+      if (isCurrentRequestCancelled()) return;
       self.postMessage({
         type: 'progress',
+        requestId: activeBuildRequestId,
         stageIdx: stageIdx,
         totalStages: totalStages,
         stageName: stageName,
@@ -467,8 +494,10 @@ async function ensureInitialized() {
       });
     };
     self.__wavelliteWorkerOnDiag = function (diagJson) {
+      if (isCurrentRequestCancelled()) return;
       self.postMessage({
         type: 'diag',
+        requestId: activeBuildRequestId,
         diagJson: diagJson,
       });
     };
@@ -500,6 +529,7 @@ async function ensureInitialized() {
 
 async function instantiateFreshCompiler(reportBootStatus) {
   lastCompilerHeapMb = 0;
+  activeCompilerWasmMemory = null;
   const mod = await self.WavelliteCompilerModule({
     wasmBinary: cachedWasmBytes,
     locateFile: function (p) {
@@ -542,12 +572,23 @@ async function getHealthyCompilerModule() {
   return compilerModule;
 }
 
-self.onmessage = async function (e) {
+let workerMessageQueue = Promise.resolve();
+
+self.onmessage = function (e) {
   const data = e.data || {};
   if (data.cancelBuffer) {
     try { cancelView = new Int32Array(data.cancelBuffer); } catch (_) {}
   }
+  workerMessageQueue = workerMessageQueue
+    .then(function () {
+      return handleWorkerMessage(data);
+    })
+    .catch(function (err) {
+      console.error('[WavelliteCompilerWorker] Unhandled queue error:', err);
+    });
+};
 
+async function handleWorkerMessage(data) {
   if (data.cmd === 'init') {
     try {
       await ensureInitialized();
@@ -594,8 +635,27 @@ self.onmessage = async function (e) {
 
   if (data.cmd === 'build') {
     const t0 = performance.now();
+    activeBuildRequestId = data.requestId | 0;
     try {
+      if (isCurrentRequestCancelled()) {
+        self.postMessage({
+          type: 'build-done',
+          requestId: data.requestId,
+          exitCode: 130,
+          compileMs: 0,
+        });
+        return;
+      }
       const mod = await getHealthyCompilerModule();
+      if (isCurrentRequestCancelled()) {
+        self.postMessage({
+          type: 'build-done',
+          requestId: data.requestId,
+          exitCode: 130,
+          compileMs: performance.now() - t0,
+        });
+        return;
+      }
       const FS = mod.FS;
       const projDir = '/work/project';
       mkdirpSync(FS, projDir);
@@ -637,19 +697,36 @@ self.onmessage = async function (e) {
       );
       const compileMs = performance.now() - t0;
 
-      if (exitCode === 0) {
+      if (isCurrentRequestCancelled() || exitCode === 130) {
+        self.postMessage({
+          type: 'build-done',
+          requestId: data.requestId,
+          exitCode: 130,
+          compileMs: compileMs,
+        });
+      } else if (exitCode === 0) {
         let outBytes = FS.readFile(outWasm);
         if (data.asyncify !== false) {
           const baseUrl = new URL('../', self.location.href).href;
           self.postMessage({
             type: 'progress',
+            requestId: data.requestId,
             stageIdx: 14,
             totalStages: 14,
             stageName: 'Binaryen Asyncify|sub=1/1|cached=0|detail=instrumenting cooperative Wasm fibers',
             elapsedMs: -1,
-            heapMb: 0,
+            heapMb: lastCompilerHeapMb || 0,
           });
           const binaryen = await getBinaryen(baseUrl);
+          if (isCurrentRequestCancelled()) {
+            self.postMessage({
+              type: 'build-done',
+              requestId: data.requestId,
+              exitCode: 130,
+              compileMs: performance.now() - t0,
+            });
+            return;
+          }
           binaryen.clearPassArguments();
           binaryen.setDebugInfo(!data.release);
           binaryen.setPassArgument('asyncify-ignore-imports', '1');
@@ -662,6 +739,16 @@ self.onmessage = async function (e) {
           bMod.runPasses(passes);
           outBytes = bMod.emitBinary();
           bMod.dispose();
+        }
+
+        if (isCurrentRequestCancelled()) {
+          self.postMessage({
+            type: 'build-done',
+            requestId: data.requestId,
+            exitCode: 130,
+            compileMs: performance.now() - t0,
+          });
+          return;
         }
 
         const totalMs = performance.now() - t0;
@@ -685,10 +772,12 @@ self.onmessage = async function (e) {
         });
       }
     } catch (err) {
+      activeCompilerWasmMemory = null;
       compilerModule = null;
       const errMsg = formatError(err);
       self.postMessage({
         type: 'diag',
+        requestId: data.requestId,
         diagJson: JSON.stringify({
           severity: 'error',
           file: data.entry || 'main.cr',
@@ -706,6 +795,9 @@ self.onmessage = async function (e) {
         exitCode: 1,
         compileMs: performance.now() - t0,
       });
+    } finally {
+      activeBuildRequestId = 0;
     }
   }
-};
+}
+

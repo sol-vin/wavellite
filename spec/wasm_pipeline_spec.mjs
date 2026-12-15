@@ -745,7 +745,7 @@ async function main() {
   // 11. Compile & Execute EVERY Deterministic Built-In Example in `web/js/examples.js`!
   const catIds = new Set(EXAMPLE_CATEGORIES.map((c) => c.id));
   assert.equal(EXAMPLE_CATEGORIES.length, 8, 'Expected 8 example categories');
-  assert.ok(EXAMPLES.length >= 30, `Expected >= 30 examples, got ${EXAMPLES.length}`);
+  assert.equal(EXAMPLES.length, 40, `Expected 40 examples, got ${EXAMPLES.length}`);
   for (const ex of EXAMPLES) {
     assert.ok(catIds.has(ex.category), `Example '${ex.id}' has unknown category '${ex.category}'`);
   }
@@ -772,6 +772,9 @@ async function main() {
       } else if (exRes.exitCode !== 0) {
         exampleFailures.push(`[${ex.category}/${ex.id}] exit=${exRes.exitCode} stderr=${exRes.stderr} stdout=${exRes.stdout}`);
         console.log(`        ✗ (${i + 1}/${batchExamples.length}) [${ex.category}] ${ex.id} (EXIT ${exRes.exitCode})`);
+      } else if (exRes.stderr.includes('Unhandled exception')) {
+        exampleFailures.push(`[${ex.category}/${ex.id}] background fiber exception in stderr: ${exRes.stderr}`);
+        console.log(`        ✗ (${i + 1}/${batchExamples.length}) [${ex.category}] ${ex.id} (FIBER EXCEPTION)`);
       } else if (!exRes.stdout.trim()) {
         exampleFailures.push(`[${ex.category}/${ex.id}] empty stdout`);
         console.log(`        ✗ (${i + 1}/${batchExamples.length}) [${ex.category}] ${ex.id} (EMPTY STDOUT)`);

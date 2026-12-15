@@ -91,7 +91,7 @@
 
           <button id="btn-stop" class="export-btn export-btn-danger hidden" type="button" title="Stop compilation or execution">
             <span class="btn-svg-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M64 32l320 0c35.3 0 64 28.7 64 64l0 320c0 35.3-28.7 64-64 64L64 480c-35.3 0-64-28.7-64-64L0 96C0 60.7 28.7 32 64 32z"/></svg></span>
-            <span>[ STOP ]</span>
+            <span id="btn-stop-label">[ STOP ]</span>
           </button>
 
           <button id="btn-format" class="export-btn" type="button" title="Format current Crystal file (Ctrl+Shift+F)">
@@ -241,6 +241,10 @@
               <button id="btn-clear-out" class="export-btn mini-btn" type="button" title="Clear terminal">[ CLEAR ]</button>
             </div>
           </div>
+          <div id="terminal-ports-strip" class="terminal-ports-strip hidden" aria-live="polite">
+            <span class="terminal-ports-label">[ LIVE VIRTUAL PORTS ]:</span>
+            <div id="terminal-ports-list" class="terminal-ports-list"></div>
+          </div>
           <div id="terminal-output" class="xterm-host" aria-label="Interactive Terminal"></div>
         </div>
 
@@ -248,7 +252,7 @@
         <div id="panel-network" class="panel-body hidden">
           <div class="net-panel">
             <div class="net-ports-bar">
-              <span class="net-ports-title">[ LISTENING VIRTUAL PORTS ]:</span>
+              <span id="net-ports-title" class="net-ports-title">[ LISTENING VIRTUAL PORTS ]:</span>
               <div id="net-ports-list" class="net-ports-list">
                 <span class="net-empty-ports">None active (start a <code>TCPServer</code>, <code>HTTP::Server</code>, or <code>UDPSocket</code>)</span>
               </div>

@@ -312,7 +312,20 @@ self.onmessage = async function (e) {
   const cookedReady = [];
   let cookedReadyPos = 0;
   let cookedEof = false;
+  let notifiedStdinWaiting = false;
+  const openNotifiedPorts = new Set();
   let nextExtWsId = 1;
+
+  function setStdinWaiting(waiting) {
+    const w = Boolean(waiting);
+    if (notifiedStdinWaiting === w) return;
+    notifiedStdinWaiting = w;
+    self.postMessage({
+      type: 'pty-waiting',
+      requestId: data.requestId,
+      waiting: w,
+    });
+  }
 
   function getRawMode() {
     return ptyCtrl ? Atomics.load(ptyCtrl, PTY_RAW_MODE) : localRawMode;
@@ -564,9 +577,13 @@ self.onmessage = async function (e) {
                 }
               }
             }
+            setStdinWaiting(false);
             return copied;
           }
-          if (isSabEof()) return 0;
+          if (isSabEof()) {
+            setStdinWaiting(false);
+            return 0;
+          }
           if (nonblocking) return -2;
           waitOnSab(20);
         } else {
@@ -574,6 +591,7 @@ self.onmessage = async function (e) {
           pumpCookedInput();
           const avail = cookedReady.length - cookedReadyPos;
           if (avail > 0) {
+            setStdinWaiting(false);
             const n = Math.min(maxLen, avail);
             for (let i = 0; i < n; i++) {
               heapU8[dstPtr + i] = cookedReady[cookedReadyPos++];
@@ -584,8 +602,12 @@ self.onmessage = async function (e) {
             }
             return n;
           }
-          if (cookedEof) return 0;
+          if (cookedEof) {
+            setStdinWaiting(false);
+            return 0;
+          }
           if (nonblocking) return -2;
+          setStdinWaiting(true);
           waitOnSab(25);
         }
       }
@@ -598,12 +620,23 @@ self.onmessage = async function (e) {
     },
 
     netNotifyPort: function (port, proto, isOpen) {
+      const p = port | 0;
+      const protoStr = proto === 2 ? 'udp' : 'tcp';
+      const key = protoStr + ':' + p;
+      const opening = Boolean(isOpen);
+      if (opening) {
+        openNotifiedPorts.add(key);
+      } else if (!openNotifiedPorts.delete(key)) {
+        return;
+      }
+      flushOut(false);
+      flushErr(false);
       self.postMessage({
         type: 'net-port',
         requestId: data.requestId,
-        port: port | 0,
-        proto: proto === 2 ? 'udp' : 'tcp',
-        open: Boolean(isOpen),
+        port: p,
+        proto: protoStr,
+        open: opening,
       });
     },
 
