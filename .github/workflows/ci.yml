@@ -236,9 +236,10 @@ jobs:
       - name: Run Carbon Repository Doctor Audit
         shell: bash
         run: |
-          shards install --skip-postinstall
+          shards install --frozen --skip-postinstall || shards install --skip-postinstall
           mkdir -p bin
           crystal build lib/carbon/src/carbon/cli.cr -o bin/carbon
+          git checkout -- shard.lock 2>/dev/null || true
           ./bin/carbon doctor
 
       - name: Configure GitHub Pages

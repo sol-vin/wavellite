@@ -3,7 +3,7 @@
 <!-- carbon:badges -->
 [![CI](https://github.com/sol-vin/wavellite/actions/workflows/ci.yml/badge.svg)](https://github.com/sol-vin/wavellite/actions/workflows/ci.yml)
 [![Crystal](https://img.shields.io/badge/crystal-%3E%3D%201.20.0-black.svg)](https://crystal-lang.org)
-[![Version](https://img.shields.io/badge/version-0.1.1-blue.svg)](https://github.com/sol-vin/wavellite/releases)
+[![Version](https://img.shields.io/badge/version-0.1.2-blue.svg)](https://github.com/sol-vin/wavellite/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-Live%20Playground-blue.svg)](https://sol-vin.github.io/wavellite/)
 <!-- /carbon:badges -->

@@ -23,9 +23,19 @@ settings:
       title: "\U0001F6E0️ Chores & Tooling"
       bullet: •
 releases:
-- version: 0.1.1
+- version: 0.1.2
   date: "2026-12-15"
   status: active
+  entries:
+  - type: feat
+    description: initial client-side Crystal WebAssembly playground, toolchain, and
+      CI
+    bullet: ✦
+    hash: cfec6c2
+    author: Ian Rash
+- version: 0.1.1
+  date: "2026-12-15"
+  status: released
   entries: []
 - version: 0.1.0
   date: "2026-12-15"
