@@ -80,9 +80,24 @@ if [ ! -f "$WASM_DEPS_CACHE/libz.a" ]; then
   cp "$EM_CACHE_DIR/sysroot/lib/wasm32-emscripten/pic/libz.a" "$WASM_DEPS_CACHE/libz.a"
 fi
 
+if [ ! -f "$WASM_DEPS_CACHE/libyaml.a" ]; then
+  echo "[WavelliteBuild] Cross-compiling libyaml 0.2.5 for wasm32-emscripten..."
+  mkdir -p "$BUILD_DIR/deps_src/libyaml"
+  curl -fsSL "https://github.com/yaml/libyaml/releases/download/0.2.5/yaml-0.2.5.tar.gz" | tar -C "$BUILD_DIR/deps_src/libyaml" -xzf - --strip-components=1
+  emcmake cmake -S "$BUILD_DIR/deps_src/libyaml" -B "$BUILD_DIR/deps_src/libyaml-build" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DBUILD_TESTING=OFF \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DCMAKE_C_FLAGS="-fPIC -fwasm-exceptions"
+  cmake --build "$BUILD_DIR/deps_src/libyaml-build" --target yaml -j "$JOBS"
+  find "$BUILD_DIR/deps_src/libyaml-build" -name "libyaml.a" -exec cp {} "$WASM_DEPS_CACHE/libyaml.a" \;
+fi
+
 cp -f "$WASM_DEPS_CACHE/libgc.a" "$KIT_STAGE/libgc.a"
 cp -f "$WASM_DEPS_CACHE/libpcre2-8.a" "$KIT_STAGE/libpcre2-8.a"
 cp -f "$WASM_DEPS_CACHE/libz.a" "$KIT_STAGE/libz.a"
+cp -f "$WASM_DEPS_CACHE/libyaml.a" "$KIT_STAGE/libyaml.a"
 
 python3 - "$KIT_STAGE" "$DIST_WASM_DIR/web_link_kit.zip" <<'PY'
 import os, sys, zipfile

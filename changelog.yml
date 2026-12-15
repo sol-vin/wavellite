@@ -23,9 +23,45 @@ settings:
       title: "\U0001F6E0️ Chores & Tooling"
       bullet: •
 releases:
-- version: 0.1.5
+- version: 0.1.6
   date: "2026-12-15"
   status: active
+  entries:
+  - type: feat
+    description: initial client-side Crystal WebAssembly playground, toolchain, and
+      CI
+    bullet: ✦
+    hash: cfec6c2
+    author: Ian Rash
+  - type: chore
+    description: enforce LF line endings via .gitattributes and harden CI Carbon audit
+    bullet: •
+    badge: '[REPO]'
+    hash: 0e96468
+    author: Ian Rash
+  - type: fix
+    description: ignore emsdk-cache for Carbon audit, fix toolchain-sdk expression,
+      and cache Crystal binary in release
+    bullet: ✓
+    badge: '[CI]'
+    hash: 53f72ff
+    author: Ian Rash
+  - type: feat
+    description: add xterm.js PTY with Opal TUI support, browser Shards installer,
+      and virtual TCP/UDP/HTTP/WS networking
+    bullet: ✦
+    hash: f035214
+    author: Ian Rash
+  - type: feat
+    description: adopt sol.vin minimalist terminal-window layout, 102-palette swapper,
+      and SVG chrome
+    bullet: ✦
+    badge: '[UI]'
+    hash: 3c86720
+    author: Ian Rash
+- version: 0.1.5
+  date: "2026-12-15"
+  status: released
   entries:
   - type: feat
     description: initial client-side Crystal WebAssembly playground, toolchain, and

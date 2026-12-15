@@ -48,7 +48,7 @@ import {
 } from '../vendor/codemirror.bundle.js';
 
 import { Terminal, FitAddon, WebLinksAddon } from '../vendor/xterm.bundle.js';
-import { EXAMPLES } from './examples.js';
+import { EXAMPLE_CATEGORIES, EXAMPLES } from './examples.js';
 import { encodeWorkspaceToHash, decodeWorkspaceFromHash } from './share.js';
 import {
   DEFAULT_SHARD_YML,
@@ -234,7 +234,15 @@ const el = {
   btnStop: document.getElementById('btn-stop'),
   btnFormat: document.getElementById('btn-format'),
   chkRelease: document.getElementById('chk-release'),
+  btnExamplesModal: document.getElementById('btn-examples-modal'),
+  btnExamplesLabel: document.getElementById('btn-examples-label'),
   selExamples: document.getElementById('sel-examples'),
+  examplesModalOverlay: document.getElementById('examples-modal-overlay'),
+  examplesModalClose: document.getElementById('examples-modal-close'),
+  examplesSearchInput: document.getElementById('examples-search-input'),
+  examplesCategoryBar: document.getElementById('examples-category-bar'),
+  examplesCategoryDesc: document.getElementById('examples-category-desc'),
+  examplesCatalogGrid: document.getElementById('examples-catalog-grid'),
   btnShare: document.getElementById('btn-share'),
   btnShareLabel: document.getElementById('btn-share-label'),
   btnPaletteCatalog: document.getElementById('btn-palette-catalog'),
@@ -1889,19 +1897,187 @@ function initFileModal() {
   });
 }
 
+// Categorized Examples Dropdown & SOL.VIN Feature Catalog Modal
+function initExamplesCatalog() {
+  if (el.btnExamplesLabel) {
+    el.btnExamplesLabel.textContent = `[ EXAMPLES (${EXAMPLES.length}) ]`;
+  }
+
+  // 1. Populate <optgroup> categorized quick-jump select
+  const byCat = new Map();
+  for (const cat of EXAMPLE_CATEGORIES) byCat.set(cat.id, []);
+  for (const ex of EXAMPLES) {
+    const cid = byCat.has(ex.category) ? ex.category : EXAMPLE_CATEGORIES[0].id;
+    byCat.get(cid).push(ex);
+  }
+
+  for (const cat of EXAMPLE_CATEGORIES) {
+    const items = byCat.get(cat.id) || [];
+    if (items.length === 0) continue;
+    const grp = document.createElement('optgroup');
+    grp.label = `[ ${cat.label.toUpperCase()} (${items.length}) ]`;
+    for (const ex of items) {
+      const opt = document.createElement('option');
+      opt.value = ex.id;
+      opt.textContent = ex.label;
+      grp.appendChild(opt);
+    }
+    el.selExamples.appendChild(grp);
+  }
+
+  // 2. Interactive Catalog Modal
+  let activeCategory = 'all';
+  let searchQuery = '';
+
+  const closeModal = () => {
+    if (el.examplesModalOverlay) el.examplesModalOverlay.classList.add('hidden');
+  };
+
+  const openModal = (catId = null) => {
+    if (catId) activeCategory = catId;
+    renderCatalog();
+    if (el.examplesModalOverlay) {
+      el.examplesModalOverlay.classList.remove('hidden');
+      if (el.examplesSearchInput) el.examplesSearchInput.focus();
+    }
+  };
+
+  const selectExampleItem = (ex) => {
+    loadWorkspaceObject(ex);
+    const catObj = EXAMPLE_CATEGORIES.find((c) => c.id === ex.category);
+    const catTag = catObj ? `[${catObj.label}] ` : '';
+    clearTerminal(`Loaded ${catTag}"${ex.label}". Press [ RUN ] (Ctrl+Enter) to compile and execute.`);
+    closeModal();
+  };
+
+  function renderCatalog() {
+    if (!el.examplesCategoryBar || !el.examplesCatalogGrid) return;
+    el.examplesCategoryBar.innerHTML = '';
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'example-cat-btn' + (activeCategory === 'all' ? ' active' : '');
+    allBtn.dataset.category = 'all';
+    allBtn.innerHTML = `${uiSvg('list')} <span>[ ALL (${EXAMPLES.length}) ]</span>`;
+    allBtn.addEventListener('click', () => {
+      activeCategory = 'all';
+      renderCatalog();
+    });
+    el.examplesCategoryBar.appendChild(allBtn);
+
+    for (const cat of EXAMPLE_CATEGORIES) {
+      const count = (byCat.get(cat.id) || []).length;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'example-cat-btn' + (activeCategory === cat.id ? ' active' : '');
+      btn.dataset.category = cat.id;
+      btn.innerHTML = `${uiSvg(cat.icon || 'code')} <span>[ ${cat.label.toUpperCase()} (${count}) ]</span>`;
+      btn.addEventListener('click', () => {
+        activeCategory = cat.id;
+        renderCatalog();
+      });
+      el.examplesCategoryBar.appendChild(btn);
+    }
+
+    if (el.examplesCategoryDesc) {
+      if (activeCategory === 'all') {
+        el.examplesCategoryDesc.textContent =
+          `Showing all ${EXAMPLES.length} verified Crystal WebAssembly workspaces across ${EXAMPLE_CATEGORIES.length} categories.`;
+      } else {
+        const curCat = EXAMPLE_CATEGORIES.find((c) => c.id === activeCategory);
+        el.examplesCategoryDesc.textContent = curCat ? `${curCat.label} — ${curCat.desc}` : '';
+      }
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = EXAMPLES.filter((ex) => {
+      if (activeCategory !== 'all' && ex.category !== activeCategory) return false;
+      if (!q) return true;
+      const hay = [
+        ex.label,
+        ex.summary || '',
+        ex.category || '',
+        ...(ex.tags || []),
+        ...Object.keys(ex.files || {}),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+
+    el.examplesCatalogGrid.innerHTML = '';
+    if (filtered.length === 0) {
+      el.examplesCatalogGrid.innerHTML = '<div class="empty-state">No Crystal examples match your filter.</div>';
+      return;
+    }
+
+    for (const ex of filtered) {
+      const catObj = EXAMPLE_CATEGORIES.find((c) => c.id === ex.category);
+      const fileKeys = Object.keys(ex.files || {});
+      const hasShardYml = 'shard.yml' in (ex.files || {});
+      const metaParts = [];
+      if (fileKeys.length > 1) metaParts.push(`${fileKeys.length} FILES`);
+      if (hasShardYml) metaParts.push('SHARD.YML');
+      if (ex.interactive) metaParts.push('INTERACTIVE');
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'example-card';
+      card.dataset.exampleId = ex.id;
+
+      const tagsHtml = (ex.tags || [])
+        .map((t) => `<span class="example-tag">${t}</span>`)
+        .join('');
+
+      card.innerHTML = `
+        <div>
+          <div class="example-card-top">
+            <span class="example-card-cat">[ ${(catObj ? catObj.label : ex.category || 'CRYSTAL').toUpperCase()} ]</span>
+            <span class="example-card-meta">${metaParts.length ? '[ ' + metaParts.join(' • ') + ' ]' : '[ 1 FILE ]'}</span>
+          </div>
+          <div class="example-card-title">${ex.label}</div>
+          <p class="example-card-summary">${ex.summary || ''}</p>
+        </div>
+        <div class="example-card-tags">${tagsHtml}</div>
+      `;
+      card.addEventListener('click', () => selectExampleItem(ex));
+      el.examplesCatalogGrid.appendChild(card);
+    }
+  }
+
+  if (el.btnExamplesModal) {
+    el.btnExamplesModal.addEventListener('click', () => openModal());
+  }
+  if (el.examplesModalClose) {
+    el.examplesModalClose.addEventListener('click', closeModal);
+  }
+  if (el.examplesModalOverlay) {
+    el.examplesModalOverlay.addEventListener('click', (ev) => {
+      if (ev.target === el.examplesModalOverlay) closeModal();
+    });
+  }
+  if (el.examplesSearchInput) {
+    el.examplesSearchInput.addEventListener('input', () => {
+      searchQuery = el.examplesSearchInput.value || '';
+      renderCatalog();
+    });
+  }
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && el.examplesModalOverlay && !el.examplesModalOverlay.classList.contains('hidden')) {
+      closeModal();
+    }
+  });
+
+  return { openModal, closeModal };
+}
+
 // Boot Application
 async function boot() {
   if (window.__wavelliteCoiPromise) {
     await window.__wavelliteCoiPromise;
   }
 
-  // Populate Examples Dropdown
-  for (const ex of EXAMPLES) {
-    const opt = document.createElement('option');
-    opt.value = ex.id;
-    opt.textContent = ex.label;
-    el.selExamples.appendChild(opt);
-  }
+  const examplesCtrl = initExamplesCatalog();
 
   // Restore Workspace: URL hash > localStorage > default example
   let initialWs = null;
@@ -2018,6 +2194,8 @@ async function boot() {
     syncShards: (opts) => syncWorkspaceShards(opts),
     sendHttpRequest: () => sendUiHttpRequest(),
     switchPanel: (name) => switchOutputPanel(name),
+    openExamplesModal: (catId) => examplesCtrl.openModal(catId),
+    getExamplesCatalog: () => ({ categories: EXAMPLE_CATEGORIES, examples: EXAMPLES }),
     run: () => triggerRun(),
     stop: () => triggerStop(),
     format: () => triggerFormat(),

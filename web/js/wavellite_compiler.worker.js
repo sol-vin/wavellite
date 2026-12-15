@@ -10,12 +10,29 @@
 'use strict';
 
 const CACHE_NAME = 'wavellite-wasm-v1';
+const MAX_REUSE_HEAP_BYTES = 900 * 1024 * 1024;
 
 let compilerModule = null;
 let initPromise = null;
 let binaryenPromise = null;
 let cancelView = null;
 let versionBanner = '';
+let cachedWasmBytes = null;
+let cachedKitBytes = null;
+let cachedBaseUrl = '';
+let lastCompilerHeapMb = 0;
+
+function getCompilerMemoryBytes(mod) {
+  const mem =
+    (mod && mod.HEAPU8) ||
+    (mod && mod.wasmMemory) ||
+    (mod && mod.asm && mod.asm.memory) ||
+    (mod && mod.wasmExports && mod.wasmExports.memory);
+  if (mem && mem.buffer && typeof mem.buffer.byteLength === 'number') {
+    return mem.buffer.byteLength;
+  }
+  return lastCompilerHeapMb * 1024 * 1024;
+}
 
 async function getBinaryen(baseUrl) {
   if (!binaryenPromise) {
@@ -242,6 +259,9 @@ async function ensureInitialized() {
       return cancelView ? Atomics.load(cancelView, 0) : 0;
     };
     self.__wavelliteWorkerOnProgress = function (stageIdx, totalStages, stageName, elapsedMs, heapMb) {
+      if (typeof heapMb === 'number' && heapMb > 0) {
+        lastCompilerHeapMb = heapMb;
+      }
       self.postMessage({
         type: 'progress',
         stageIdx: stageIdx,
@@ -268,32 +288,14 @@ async function ensureInitialized() {
     }
     const kitBytes = new Uint8Array(await kitResp.arrayBuffer());
 
+    cachedBaseUrl = baseUrl;
+    cachedWasmBytes = wasmBytes;
+    cachedKitBytes = kitBytes;
+
     self.postMessage({ type: 'boot-status', text: 'Instantiating compiler runtime...', percent: 98 });
     importScripts(new URL('wasm/wavellite_compiler.js', baseUrl).href);
 
-    compilerModule = await self.WavelliteCompilerModule({
-      wasmBinary: wasmBytes,
-      locateFile: function (p) {
-        return new URL('wasm/' + p, baseUrl).href;
-      },
-      print: function () {},
-      printErr: function (txt) {
-        console.warn('[WavelliteCompiler]', txt);
-      },
-    });
-
-    const FS = compilerModule.FS;
-    mkdirpSync(FS, '/web_link_kit');
-    mkdirpSync(FS, '/cache');
-    mkdirpSync(FS, '/work/project');
-
-    await extractZipToMemFS(FS, kitBytes, '/web_link_kit');
-
-    self.postMessage({ type: 'boot-status', text: 'Materializing Crystal stdlib VFS...', percent: 99 });
-    const rc = compilerModule.ccall('wavellite_compiler_wasm_init', 'number', ['string'], ['/cache']);
-    if (rc !== 0) {
-      throw new Error('wavellite_compiler_wasm_init failed with exit code ' + rc);
-    }
+    compilerModule = await instantiateFreshCompiler(true);
 
     versionBanner = compilerModule.ccall('wavellite_compiler_version', 'string', [], []);
     self.postMessage({
@@ -305,6 +307,50 @@ async function ensureInitialized() {
     return compilerModule;
   })();
   return initPromise;
+}
+
+async function instantiateFreshCompiler(reportBootStatus) {
+  lastCompilerHeapMb = 0;
+  const mod = await self.WavelliteCompilerModule({
+    wasmBinary: cachedWasmBytes,
+    locateFile: function (p) {
+      return new URL('wasm/' + p, cachedBaseUrl).href;
+    },
+    print: function () {},
+    printErr: function (txt) {
+      console.warn('[WavelliteCompiler]', txt);
+    },
+  });
+
+  const FS = mod.FS;
+  mkdirpSync(FS, '/web_link_kit');
+  mkdirpSync(FS, '/cache');
+  mkdirpSync(FS, '/work/project');
+
+  await extractZipToMemFS(FS, cachedKitBytes, '/web_link_kit');
+
+  if (reportBootStatus) {
+    self.postMessage({ type: 'boot-status', text: 'Materializing Crystal stdlib VFS...', percent: 99 });
+  }
+  const rc = mod.ccall('wavellite_compiler_wasm_init', 'number', ['string'], ['/cache']);
+  if (rc !== 0) {
+    throw new Error('wavellite_compiler_wasm_init failed with exit code ' + rc);
+  }
+  return mod;
+}
+
+async function getHealthyCompilerModule() {
+  await ensureInitialized();
+  if (!compilerModule && cachedWasmBytes && cachedKitBytes) {
+    compilerModule = await instantiateFreshCompiler(false);
+    return compilerModule;
+  }
+  const memBytes = getCompilerMemoryBytes(compilerModule);
+  if (memBytes > MAX_REUSE_HEAP_BYTES && cachedWasmBytes && cachedKitBytes) {
+    compilerModule = null;
+    compilerModule = await instantiateFreshCompiler(false);
+  }
+  return compilerModule;
 }
 
 self.onmessage = async function (e) {
@@ -328,7 +374,7 @@ self.onmessage = async function (e) {
 
   if (data.cmd === 'format') {
     try {
-      const mod = await ensureInitialized();
+      const mod = await getHealthyCompilerModule();
       const ptr = mod.ccall('wavellite_compiler_wasm_format', 'number', ['string'], [data.source || '']);
       if (!ptr) {
         throw new Error('Formatter returned null buffer');
@@ -359,7 +405,7 @@ self.onmessage = async function (e) {
   if (data.cmd === 'build') {
     const t0 = performance.now();
     try {
-      const mod = await ensureInitialized();
+      const mod = await getHealthyCompilerModule();
       const FS = mod.FS;
       const projDir = '/work/project';
       mkdirpSync(FS, projDir);
@@ -449,6 +495,8 @@ self.onmessage = async function (e) {
         });
       }
     } catch (err) {
+      compilerModule = null;
+      const errMsg = err && err.message ? err.message : typeof err === 'object' ? JSON.stringify(err) : String(err);
       self.postMessage({
         type: 'diag',
         diagJson: JSON.stringify({
@@ -457,8 +505,8 @@ self.onmessage = async function (e) {
           line: 1,
           column: 1,
           size: 0,
-          message: 'Compiler Worker exception: ' + (err && err.message ? err.message : String(err)),
-          formatted: 'Compiler Worker exception: ' + (err && err.message ? err.message : String(err)),
+          message: 'Compiler Worker exception: ' + errMsg,
+          formatted: 'Compiler Worker exception: ' + errMsg,
           frames: [],
         }),
       });

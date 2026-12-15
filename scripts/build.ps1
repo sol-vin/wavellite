@@ -121,6 +121,30 @@ if (-not (Test-Path $EmPicZlib)) {
 }
 Copy-Item -Force $EmPicZlib "$KitStage\libz.a"
 
+if (Test-Path "$CachedWasmDeps\libyaml.a") {
+  Copy-Item -Force "$CachedWasmDeps\libyaml.a" "$KitStage\libyaml.a"
+} elseif (-not (Test-Path "$KitStage\libyaml.a")) {
+  Write-Host "[WavelliteBuild] Cross-compiling libyaml 0.2.5 for wasm32-emscripten..."
+  $YamlWork = Join-Path $BuildDir "wasm_deps_src\libyaml"
+  $YamlBuild = Join-Path $BuildDir "wasm_deps_src\libyaml-build"
+  if (-not (Test-Path $YamlWork)) {
+    New-Item -ItemType Directory -Force -Path (Split-Path $YamlWork) | Out-Null
+    Invoke-NativeChecked { git clone --depth 1 --branch 0.2.5 https://github.com/yaml/libyaml.git "$YamlWork" } "Clone libyaml failed"
+  }
+  Invoke-NativeChecked {
+    & $Emcmake cmake -S "$YamlWork" -B "$YamlBuild" `
+      -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF `
+      -DCMAKE_POSITION_INDEPENDENT_CODE=ON `
+      "-DCMAKE_C_FLAGS=-fPIC -fwasm-exceptions"
+    cmake --build "$YamlBuild" --target yaml -j $Jobs
+  } "Build libyaml failed"
+  $BuiltYaml = (Get-ChildItem "$YamlBuild" -Recurse -Filter "libyaml.a" | Select-Object -First 1).FullName
+  Copy-Item -Force $BuiltYaml "$KitStage\libyaml.a"
+  if (Test-Path $CachedWasmDeps) {
+    Copy-Item -Force $BuiltYaml "$CachedWasmDeps\libyaml.a"
+  }
+}
+
 $WebLinkKitZip = Join-Path $DistWasmDir "web_link_kit.zip"
 if (Test-Path $WebLinkKitZip) { Remove-Item -Force $WebLinkKitZip }
 Add-Type -AssemblyName System.IO.Compression.FileSystem

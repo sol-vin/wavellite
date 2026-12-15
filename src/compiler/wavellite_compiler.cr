@@ -2203,7 +2203,7 @@ module WavelliteEmbeddedCompiler
     # because Binaryen's `asyncify-removelist` relies on the Wasm `name` custom section!
     lld_argv.concat(object_names)
 
-    ["libgc.a", "libpcre2-8.a", "libz.a"].each do |ar_name|
+    ["libgc.a", "libpcre2-8.a", "libz.a", "libyaml.a"].each do |ar_name|
       ar_path = File.join(kit_dir, ar_name)
       lld_argv << ar_path if File.exists?(ar_path)
     end

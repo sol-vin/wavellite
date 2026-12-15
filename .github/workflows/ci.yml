@@ -163,7 +163,7 @@ jobs:
           path: |
             ~/.cache/wavellite/llvm-24-emscripten
             ~/.cache/wavellite/wasm-deps
-          key: wavellite-llvm24-emsdk-${{ runner.os }}-${{ steps.meta.outputs.emsdk_version }}-v1
+          key: wavellite-llvm24-emsdk-${{ runner.os }}-${{ steps.meta.outputs.emsdk_version }}-v2
           restore-keys: |
             wavellite-llvm24-emsdk-${{ runner.os }}-
 
@@ -253,7 +253,7 @@ jobs:
 
       - name: Run Zero-Crystal Headless V8 WebAssembly Pipeline Spec
         shell: bash
-        run: node ./spec/wasm_pipeline_spec.mjs
+        run: node --expose-gc ./spec/wasm_pipeline_spec.mjs
 
       - name: Run Headless Chrome Real-Browser E2E Static Site Spec
         shell: bash

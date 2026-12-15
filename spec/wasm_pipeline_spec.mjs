@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
+import { EXAMPLE_CATEGORIES, EXAMPLES } from '../web/js/examples.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -171,10 +172,12 @@ async function main() {
   let stages = [];
   let diags = [];
   let shouldCancel = false;
+  let lastCompilerHeapMb = 0;
 
   globalThis.self = globalThis;
   globalThis.__wavelliteWorkerCheckCancel = () => (shouldCancel ? 1 : 0);
   globalThis.__wavelliteWorkerOnProgress = (idx, tot, name, elapsedMs, heapMb) => {
+    if (typeof heapMb === 'number' && heapMb > 0) lastCompilerHeapMb = heapMb;
     stages.push({ idx, tot, name, elapsedMs, heapMb });
   };
   globalThis.__wavelliteWorkerOnDiag = (diagJson) => {
@@ -182,21 +185,44 @@ async function main() {
   };
 
   const WavelliteCompilerModule = require(compilerJsPath);
-  const compilerMod = await WavelliteCompilerModule({
-    wasmBinary: compilerWasmBytes,
-    locateFile: (p) => path.join(distWasmDir, p),
-    print: () => {},
-    printErr: (t) => process.stderr.write('[CompilerErr] ' + t + '\n'),
-  });
+  const linkKitBytes = fs.readFileSync(linkKitPath);
+  const MAX_REUSE_HEAP_BYTES = 900 * 1024 * 1024;
+  let compilerMod = null;
+  let cFS = null;
 
-  const cFS = compilerMod.FS;
-  for (const d of ['/cache', '/work', '/work/project', '/web_link_kit']) {
-    try { cFS.mkdir(d); } catch (_) {}
+  function getCompilerMemoryBytes(mod) {
+    const mem =
+      (mod && mod.HEAPU8) ||
+      (mod && mod.wasmMemory) ||
+      (mod && mod.asm && mod.asm.memory) ||
+      (mod && mod.wasmExports && mod.wasmExports.memory);
+    if (mem && mem.buffer && typeof mem.buffer.byteLength === 'number') {
+      return mem.buffer.byteLength;
+    }
+    return lastCompilerHeapMb * 1024 * 1024;
   }
-  extractZipSync(cFS, fs.readFileSync(linkKitPath), '/web_link_kit');
 
-  const initRc = compilerMod.ccall('wavellite_compiler_wasm_init', 'number', ['string'], ['/cache']);
-  assert.equal(initRc, 0, 'wavellite_compiler_wasm_init must succeed');
+  async function createCompilerInstance() {
+    compilerMod = null;
+    cFS = null;
+    lastCompilerHeapMb = 0;
+    if (typeof globalThis.gc === 'function') globalThis.gc();
+    compilerMod = await WavelliteCompilerModule({
+      wasmBinary: compilerWasmBytes,
+      locateFile: (p) => path.join(distWasmDir, p),
+      print: () => {},
+      printErr: (t) => process.stderr.write('[CompilerErr] ' + t + '\n'),
+    });
+    cFS = compilerMod.FS;
+    for (const d of ['/cache', '/work', '/work/project', '/web_link_kit']) {
+      try { cFS.mkdir(d); } catch (_) {}
+    }
+    extractZipSync(cFS, linkKitBytes, '/web_link_kit');
+    const rc = compilerMod.ccall('wavellite_compiler_wasm_init', 'number', ['string'], ['/cache']);
+    assert.equal(rc, 0, 'wavellite_compiler_wasm_init must succeed');
+  }
+
+  await createCompilerInstance();
   const banner = compilerMod.ccall('wavellite_compiler_version', 'string', [], []);
   console.log(`       Initialized: ${banner}`);
   assert.match(banner, /Crystal.*LLVM 24/);
@@ -239,10 +265,26 @@ async function main() {
     }
   }
 
+  function splitCliArgs(argvStr) {
+    if (!argvStr || !argvStr.trim()) return [];
+    const out = [];
+    const re = /"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'|(\S+)/g;
+    let m;
+    while ((m = re.exec(argvStr)) !== null) {
+      out.push(m[1] !== undefined ? m[1] : m[2] !== undefined ? m[2] : m[3]);
+    }
+    return out;
+  }
+
   async function compileAndRun(
     filesMap,
-    { entry = 'main.cr', stdin = '', release = false, asyncify = true, cols = 100, rows = 32 } = {}
+    { entry = 'main.cr', stdin = '', argv = '', release = false, asyncify = true, cols = 100, rows = 32 } = {}
   ) {
+    if (!compilerMod) {
+      await createCompilerInstance();
+    } else if (getCompilerMemoryBytes(compilerMod) > MAX_REUSE_HEAP_BYTES) {
+      await createCompilerInstance();
+    }
     stages = [];
     diags = [];
     cleanMemDir(cFS, '/work/project');
@@ -395,16 +437,21 @@ async function main() {
     const dsoEnd = (dsoStart + dsoMemSize) >>> 0;
 
     const sp = runnerMod.stackSave();
-    const ptrProg = runnerMod.stackAlloc(16);
-    runnerMod.stringToUTF8(entry, ptrProg, 16);
-    const ptrArgv = runnerMod.stackAlloc(8);
+    const cliTokens = [entry, ...splitCliArgs(argv)];
+    const ptrArgv = runnerMod.stackAlloc((cliTokens.length + 1) * 4);
     const heap32 = runnerMod.HEAPU32 || new Uint32Array(runnerMod.wasmMemory.buffer);
-    heap32[ptrArgv >> 2] = ptrProg;
-    heap32[(ptrArgv >> 2) + 1] = 0;
+    for (let i = 0; i < cliTokens.length; i++) {
+      const tok = cliTokens[i];
+      const bLen = runnerMod.lengthBytesUTF8(tok) + 1;
+      const pTok = runnerMod.stackAlloc(bLen);
+      runnerMod.stringToUTF8(tok, pTok, bLen);
+      heap32[(ptrArgv >> 2) + i] = pTok;
+    }
+    heap32[(ptrArgv >> 2) + cliTokens.length] = 0;
 
     let exitCode = 0;
     try {
-      exitCode = entryFn(dsoStart, dsoEnd, 1, ptrArgv) | 0;
+      exitCode = entryFn(dsoStart, dsoEnd, cliTokens.length, ptrArgv) | 0;
     } catch (err) {
       if (err && (err.name === 'ExitStatus' || typeof err.status === 'number')) {
         exitCode = err.status | 0;
@@ -429,6 +476,11 @@ async function main() {
     };
   }
 
+  const onlyExamplesFilter = process.env.WAVELLITE_ONLY_EXAMPLES
+    ? new Set(process.env.WAVELLITE_ONLY_EXAMPLES.split(',').map((s) => s.trim()).filter(Boolean))
+    : null;
+
+  if (!onlyExamplesFilter) {
   // 3. Multi-file project + Boehm GC class variable roots + generics + macros
   console.log('[3/10] Compiling & running multi-file project + Boehm GC stress test...');
   const res1 = await compileAndRun({
@@ -688,8 +740,54 @@ async function main() {
   assert.equal(httpRes.exitCode, 0, 'HTTP/WS stderr: ' + httpRes.stderr);
   assert.equal(httpRes.stdout.trim(), 'HTTP=200:{"status":"ok","path":"/mineral"}|WS_OK:opal');
   console.log('        HTTP::Server + HTTP::Client + HTTP::WebSocket OK.');
+  }
 
-  console.log('\n✓ ALL 10 WAVELLITE V8 WEBASSEMBLY PIPELINE SPECS PASSED!');
+  // 11. Compile & Execute EVERY Deterministic Built-In Example in `web/js/examples.js`!
+  const catIds = new Set(EXAMPLE_CATEGORIES.map((c) => c.id));
+  assert.equal(EXAMPLE_CATEGORIES.length, 8, 'Expected 8 example categories');
+  assert.ok(EXAMPLES.length >= 30, `Expected >= 30 examples, got ${EXAMPLES.length}`);
+  for (const ex of EXAMPLES) {
+    assert.ok(catIds.has(ex.category), `Example '${ex.id}' has unknown category '${ex.category}'`);
+  }
+
+  const batchExamples = EXAMPLES.filter(
+    (ex) =>
+      !ex.interactive &&
+      !('shard.yml' in (ex.files || {})) &&
+      (!onlyExamplesFilter || onlyExamplesFilter.has(ex.id))
+  );
+  console.log(`[11/11] Compiling & executing all ${batchExamples.length} deterministic stdlib examples from web/js/examples.js...`);
+  const exampleFailures = [];
+  for (let i = 0; i < batchExamples.length; i++) {
+    const ex = batchExamples[i];
+    try {
+      const exRes = await compileAndRun(ex.files, {
+        entry: ex.entry || 'main.cr',
+        stdin: ex.stdin || '',
+        argv: ex.argv || '',
+      });
+      if (exRes.buildRc !== 0) {
+        exampleFailures.push(`[${ex.category}/${ex.id}] build failed: ${JSON.stringify(exRes.diags)}`);
+        console.log(`        ✗ (${i + 1}/${batchExamples.length}) [${ex.category}] ${ex.id} (BUILD FAILED)`);
+      } else if (exRes.exitCode !== 0) {
+        exampleFailures.push(`[${ex.category}/${ex.id}] exit=${exRes.exitCode} stderr=${exRes.stderr} stdout=${exRes.stdout}`);
+        console.log(`        ✗ (${i + 1}/${batchExamples.length}) [${ex.category}] ${ex.id} (EXIT ${exRes.exitCode})`);
+      } else if (!exRes.stdout.trim()) {
+        exampleFailures.push(`[${ex.category}/${ex.id}] empty stdout`);
+        console.log(`        ✗ (${i + 1}/${batchExamples.length}) [${ex.category}] ${ex.id} (EMPTY STDOUT)`);
+      } else {
+        console.log(`        ✓ (${i + 1}/${batchExamples.length}) [${ex.category}] ${ex.id}`);
+      }
+    } catch (err) {
+      compilerMod = null;
+      const msg = err && err.stack ? err.stack : typeof err === 'object' ? JSON.stringify(err) : String(err);
+      exampleFailures.push(`[${ex.category}/${ex.id}] runtime exception: ${msg}`);
+      console.log(`        ✗ (${i + 1}/${batchExamples.length}) [${ex.category}] ${ex.id} (EXCEPTION: ${msg})`);
+    }
+  }
+  assert.equal(exampleFailures.length, 0, `Examples failed:\n` + exampleFailures.join('\n\n'));
+
+  console.log(`\n✓ ALL 11 WAVELLITE V8 PIPELINE SPECS + ${batchExamples.length} CRYSTAL FEATURE EXAMPLES PASSED!`);
 }
 
 main().catch((err) => {

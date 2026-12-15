@@ -277,11 +277,35 @@ async function main() {
     assert.match(palAfter.label, /Catppuccin Mocha/);
     console.log(`      SOL.VIN PaletteEngine OK (${palInit.count} palettes, swapped to ${palAfter.label}).`);
 
-    // 2c. Multi-file project check & screenshot
-    await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'multifile'; sel.dispatchEvent(new Event('change')); })()`);
+    // 2c. Categorized Examples Modal + YAML::Serializable + Third-Party Shard (`icyleaf/markd`)
+    console.log('[2c/7] Testing Categorized Examples Catalog modal (8 categories, 30+ examples) + YAML & Markd shard...');
+    await cdp.evaluate(`document.getElementById('btn-examples-modal').click()`);
+    await cdp.waitFor(
+      `!document.getElementById('examples-modal-overlay').classList.contains('hidden') && document.querySelectorAll('#examples-catalog-grid .example-card').length >= 30`,
+      10000
+    );
+    const catCount = await cdp.evaluate(`document.querySelectorAll('#examples-category-bar .example-cat-btn').length`);
+    assert.equal(catCount, 9, 'Expected [ ALL ] + 8 category filter tabs in Examples Catalog modal');
+    await cdp.screenshot('wavellite_examples_catalog.png');
+
+    // Filter by category 'stdlib' and click 'json_yaml_serializable' card
+    await cdp.evaluate(`document.querySelector('#examples-category-bar [data-category="stdlib"]').click()`);
+    await cdp.evaluate(`document.querySelector('#examples-catalog-grid [data-example-id="json_yaml_serializable"]').click()`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
-    await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Exit 0' && window.__wavelliteApp.getTerminalText().includes('a × b')`, 60000);
+    await cdp.waitFor(
+      `document.getElementById('run-exit-badge').textContent === 'Exit 0' && window.__wavelliteApp.getTerminalText().includes('Roundtrip equality check: true')`,
+      60000
+    );
+
+    // Run third-party GitHub shard example 'shard_markd_markdown' (`icyleaf/markd`)
+    await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'shard_markd_markdown'; sel.dispatchEvent(new Event('change')); })()`);
+    await cdp.evaluate(`document.getElementById('btn-run').click()`);
+    await cdp.waitFor(
+      `document.getElementById('run-exit-badge').textContent === 'Exit 0' && window.__wavelliteApp.getTerminalText().includes('<h1>Wavellite Browser Shards</h1>')`,
+      90000
+    );
     await cdp.screenshot('wavellite_multifile.png');
+    console.log('      Examples Catalog modal, YAML::Serializable, and icyleaf/markd shard verified!');
 
     // 3. Test Browser `shard.yml` Shards Installer + Live Interactive `sol-vin/opal` TUI!
     console.log('[3/7] Testing shard.yml download of sol-vin/opal + live interactive Opal TEA TUI in xterm.js...');
