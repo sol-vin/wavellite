@@ -20,7 +20,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
-import { EXAMPLE_CATEGORIES, EXAMPLES } from '../web/js/examples.js';
+import { EXAMPLE_TIERS, EXAMPLE_CATEGORIES, EXAMPLES } from '../web/js/examples.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -105,6 +105,7 @@ function extractZipSync(FS, zipBuf, destRoot) {
 
 let lastCapturedMemoryBase = 0;
 let activeEnvHook = null;
+let activeCompilerWasmMemory = null;
 
 const origInstantiate = WebAssembly.instantiate.bind(WebAssembly);
 WebAssembly.instantiate = function (source, imports) {
@@ -144,7 +145,17 @@ WebAssembly.instantiate = function (source, imports) {
       }
     }
   }
-  return origInstantiate(source, imports);
+  return origInstantiate(source, imports).then((res) => {
+    try {
+      const inst = res && res.instance ? res.instance : res;
+      if (inst && inst.exports && inst.exports.memory && inst.exports.memory.buffer) {
+        if (inst.exports.memory.buffer.byteLength >= 64 * 1024 * 1024) {
+          activeCompilerWasmMemory = inst.exports.memory;
+        }
+      }
+    } catch (_) {}
+    return res;
+  });
 };
 
 async function main() {
@@ -192,6 +203,7 @@ async function main() {
 
   function getCompilerMemoryBytes(mod) {
     const mem =
+      activeCompilerWasmMemory ||
       (mod && mod.HEAPU8) ||
       (mod && mod.wasmMemory) ||
       (mod && mod.asm && mod.asm.memory) ||
@@ -203,6 +215,7 @@ async function main() {
   }
 
   async function createCompilerInstance() {
+    activeCompilerWasmMemory = null;
     compilerMod = null;
     cFS = null;
     lastCompilerHeapMb = 0;
@@ -743,11 +756,22 @@ async function main() {
   }
 
   // 11. Compile & Execute EVERY Deterministic Built-In Example in `web/js/examples.js`!
-  const catIds = new Set(EXAMPLE_CATEGORIES.map((c) => c.id));
-  assert.equal(EXAMPLE_CATEGORIES.length, 8, 'Expected 8 example categories');
-  assert.equal(EXAMPLES.length, 40, `Expected 40 examples, got ${EXAMPLES.length}`);
+  const tierIds = new Set(EXAMPLE_TIERS.map((t) => t.id));
+  const catMap = new Map(EXAMPLE_CATEGORIES.map((c) => [c.id, c]));
+  assert.equal(EXAMPLE_TIERS.length, 3, 'Expected 3 example tiers (basic, advanced, programs)');
+  assert.equal(EXAMPLE_CATEGORIES.length, 12, 'Expected 12 example categories');
+  assert.equal(EXAMPLES.length, 60, `Expected 60 examples, got ${EXAMPLES.length}`);
+  for (const cat of EXAMPLE_CATEGORIES) {
+    assert.ok(tierIds.has(cat.tier), `Category '${cat.id}' has unknown tier '${cat.tier}'`);
+  }
+  const seenIds = new Set();
   for (const ex of EXAMPLES) {
-    assert.ok(catIds.has(ex.category), `Example '${ex.id}' has unknown category '${ex.category}'`);
+    assert.ok(!seenIds.has(ex.id), `Duplicate example id '${ex.id}'`);
+    seenIds.add(ex.id);
+    assert.ok(tierIds.has(ex.tier), `Example '${ex.id}' has unknown tier '${ex.tier}'`);
+    assert.ok(catMap.has(ex.category), `Example '${ex.id}' has unknown category '${ex.category}'`);
+    assert.equal(ex.tier, catMap.get(ex.category).tier, `Example '${ex.id}' tier mismatch with category '${ex.category}'`);
+    assert.ok(Array.isArray(ex.tags) && ex.tags.length >= 2, `Example '${ex.id}' should have >= 2 tags`);
   }
 
   const batchExamples = EXAMPLES.filter(

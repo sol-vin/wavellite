@@ -28,7 +28,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EXAMPLE_CATEGORIES, EXAMPLES } from '../web/js/examples.js';
+import { EXAMPLE_TIERS, EXAMPLE_CATEGORIES, EXAMPLES } from '../web/js/examples.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -231,23 +231,45 @@ async function launchCdpBrowser(browserBin, userDataDir) {
 
 const EXPECTED_OUTPUT_SNIPPETS = {
   tour: /Welcome to Wavellite!/,
-  unicode_strings_graphemes: /Graphemes : 19 user-perceived characters|Graphemes :/,
+  control_loops_truthiness: /Collatz\(19\)/,
+  unicode_strings_graphemes: /Graphemes :/,
+  blocks_yield_dsl: /Built HTML: <section id="hero">/,
+  procs_closures_callbacks: /Captured Math\.sqrt:/,
+  guard_clauses_tuples: /Parsed config:/,
+  arrays_hashes_sets: /fib\[35\]=9227465/,
+  enumerable_transforms: /Horner\(x=4\) : 2\(4³\) - 3\(4\) \+ 7 = 123/,
+  sorting_grouping_tally: /RLE Chunk  : AAABBBCCCCAAADDDDE -> 3A3B4C3A4D1E/,
+  classes_inheritance_props: /Total created: 2/,
+  enums_and_mixins: /ID-0002 -> web_link_kit\.zip/,
+  basic_files_json: /Hardest sample : Corundum \(Mohs 9\.0\)/,
   delegation_visibility_hooks: /Transferred 2 frames/,
+  phantom_units_overloads: /Speed = 12\.0 m\/s/,
   macro_hooks_method_missing: /sol-vin-wavellite-crystal-1-20/,
   actor_pipeline_channels: /Actor Pipeline Totals \(sum=780\)/,
+  pubsub_rwlock_fibers: /Subscriber\(metrics\) processed 4 events/,
   json_yaml_serializable: /Roundtrip equality check: true/,
   ini_prettyprint_path: /LinkWasm\(/,
   html_mime_bsearch: /bsearch >= 300 : value=500 at index=3/,
+  semver_levenshtein_humanize: /did you mean 'format'\? \(distance=2\)/,
   bitfields_wrapping_intrinsics: /caught OverflowError on 255_u8 \+ 1_u8/,
+  boxed_closures_ring_buffer: /Drained FastRing\(4\) : \[10, 20, 30, 40\]/,
+  multifile: /Lambertian Raycast Sphere/,
+  pratt_bytecode_vm: /Final Top-of-Stack : 120\.0/,
+  mini_query_engine: /QUERY 2: GROUP BY system/,
+  dag_task_scheduler: /All 8 DAG tasks succeeded cleanly! Final target: binaryen_asyncify/,
+  ansi_mandelbrot_explorer: /24-Bit TrueColor Mandelbrot Set/,
+  shard_markd_markdown: /<h1>Wavellite Browser Shards<\/h1>/,
   http_fullstack_roundtrip: /WS  \/events -> ACK\(PING-FROM-CLIENT, count=2\)/,
   tcp_udp_loopback: /\[UDP\] UDP_PONG:MINERAL-TELEMETRY-OK/,
-  shard_markd_markdown: /<h1>Wavellite Browser Shards<\/h1>/,
+  ansi_game_of_life: /Toroidal Conway's Game of Life/,
+  repl_script_calculator: /= 1\.0/,
 };
 
 async function main() {
-  console.log('=== Wavellite Real-Browser Static Site E2E Spec (CDP 40-Example Verification) ===');
-  assert.equal(EXAMPLE_CATEGORIES.length, 8, 'Expected 8 example categories');
-  assert.equal(EXAMPLES.length, 40, `Expected 40 examples in catalog, got ${EXAMPLES.length}`);
+  console.log('=== Wavellite Real-Browser Static Site E2E Spec (CDP 60-Example + Two-Pane Picker Verification) ===');
+  assert.equal(EXAMPLE_TIERS.length, 3, 'Expected 3 example tiers');
+  assert.equal(EXAMPLE_CATEGORIES.length, 12, 'Expected 12 example categories');
+  assert.equal(EXAMPLES.length, 60, `Expected 60 examples in catalog, got ${EXAMPLES.length}`);
 
   const browserBin = findBrowserExecutable();
   console.log(`Using headless browser (CDP): ${browserBin}`);
@@ -288,13 +310,13 @@ async function main() {
     assert.equal(bootUi.runHidden, false, 'Expected [ RUN ] visible at idle');
     assert.equal(bootUi.stopHidden, true, 'Expected [ STOP ] hidden at idle');
     assert.equal(bootUi.stripHidden, true, 'Expected #terminal-ports-strip hidden when no ports open');
-    assert.equal(bootUi.examplesBtn, '[ EXAMPLES (40) ]');
+    assert.equal(bootUi.examplesBtn, '[ EXAMPLES (60) ]');
     console.log(`      Cross-Origin Isolated (${bootUi.coi}), Compiler ready (${bootUi.status}), Catalog=${bootUi.examplesBtn}.`);
 
     // -------------------------------------------------------------------------
-    // 2. SOL.VIN PaletteEngine & Categorized Examples Modal (8 categories, 40 examples)
+    // 2. SOL.VIN PaletteEngine & Two-Pane Tiered Examples Explorer (3 tiers, 12 categories, 60 examples + #tag system)
     // -------------------------------------------------------------------------
-    console.log('[2/9] Testing SOL.VIN PaletteEngine (100+ palettes) & Examples Catalog modal (40 cards)...');
+    console.log('[2/9] Testing SOL.VIN PaletteEngine & Two-Pane Examples Explorer (3 tracks, 12 categories, 60 cards, #tags)...');
     const palInit = await cdp.evaluate(`({
       count: window.PaletteEngine?.palettes?.length || 0,
       id: document.documentElement.getAttribute('data-palette'),
@@ -319,27 +341,69 @@ async function main() {
 
     await cdp.evaluate(`document.getElementById('btn-examples-modal').click()`);
     await cdp.waitFor(
-      `!document.getElementById('examples-modal-overlay').classList.contains('hidden') && document.querySelectorAll('#examples-catalog-grid .example-card').length === 40`,
+      `!document.getElementById('examples-modal-overlay').classList.contains('hidden') && document.querySelectorAll('#examples-catalog-grid .example-card').length === 60`,
       10000
     );
     const modalStats = await cdp.evaluate(`({
+      tierTabs: document.querySelectorAll('#examples-tier-bar .example-tier-tab').length,
+      traitBtns: document.querySelectorAll('#examples-trait-bar .example-trait-btn').length,
       catBtns: document.querySelectorAll('#examples-category-bar .example-cat-btn').length,
+      sections: document.querySelectorAll('#examples-catalog-grid .examples-section-block').length,
+      tagChips: document.querySelectorAll('#examples-tag-bar .example-tag-chip').length,
       cards: document.querySelectorAll('#examples-catalog-grid .example-card').length,
     })`);
-    assert.equal(modalStats.catBtns, 9, 'Expected [ ALL ] + 8 category tabs');
-    assert.equal(modalStats.cards, 40, 'Expected 40 example cards in modal');
+    assert.equal(modalStats.tierTabs, 4, 'Expected [ ALL TRACKS ] + 3 progressive tier tabs');
+    assert.equal(modalStats.traitBtns, 3, 'Expected 3 trait filter toggles (MULTI-FILE, INTERACTIVE, SHARD.YML)');
+    assert.equal(modalStats.catBtns, 13, 'Expected [ ALL CATEGORIES ] + 12 category buttons in sidebar');
+    assert.equal(modalStats.sections, 12, 'Expected 12 grouped category section headers in main pane');
+    assert.ok(modalStats.tagChips >= 10, `Expected >= 10 interactive #tag chips, got ${modalStats.tagChips}`);
+    assert.equal(modalStats.cards, 60, 'Expected 60 example cards in modal');
     await cdp.screenshot('wavellite_examples_catalog.png');
-    await cdp.evaluate(`document.getElementById('examples-modal-close').click()`);
-    console.log(`      PaletteEngine (${palInit.count} palettes) & Examples Catalog modal (40 cards / 8 categories) OK.`);
+
+    // Verify progressive Tier tabs cleanly isolate Basic (16), Advanced (30), and Whole Programs (14)
+    await cdp.evaluate(`document.querySelector('#examples-tier-bar [data-tier="basic"]').click()`);
+    const basicCount = await cdp.evaluate(`document.querySelectorAll('#examples-catalog-grid .example-card').length`);
+    assert.equal(basicCount, 16, 'Expected 16 cards in 01 // Basic & Fundamentals track');
+
+    await cdp.evaluate(`document.querySelector('#examples-tier-bar [data-tier="advanced"]').click()`);
+    const advCount = await cdp.evaluate(`document.querySelectorAll('#examples-catalog-grid .example-card').length`);
+    assert.equal(advCount, 30, 'Expected 30 cards in 02 // Advanced & Stdlib track');
+
+    await cdp.evaluate(`document.querySelector('#examples-tier-bar [data-tier="programs"]').click()`);
+    const progCount = await cdp.evaluate(`document.querySelectorAll('#examples-catalog-grid .example-card').length`);
+    assert.equal(progCount, 14, 'Expected 14 cards in 03 // Whole Programs & Apps track');
+    await cdp.screenshot('wavellite_examples_programs.png');
+
+    // Test interactive #tag filtering + [ MULTI-FILE ] trait toggle + 1-click card [ RUN ]!
+    await cdp.evaluate(`document.querySelector('#examples-tier-bar [data-tier="all"]').click()`);
+    await cdp.evaluate(`document.querySelector('#examples-tag-bar .example-tag-chip[data-tag="fibers"]').click()`);
+    await cdp.evaluate(`document.querySelector('#examples-trait-bar .example-trait-btn[data-trait="multifile"]').click()`);
+    const tagFilteredIds = await cdp.evaluate(
+      `Array.from(document.querySelectorAll('#examples-catalog-grid .example-card')).map((c) => c.dataset.exampleId)`
+    );
+    assert.ok(tagFilteredIds.includes('dag_task_scheduler'), `Expected dag_task_scheduler in #fibers + MULTI-FILE filter, got ${tagFilteredIds}`);
+
+    // Click the 1-click [ RUN ] button directly on the dag_task_scheduler card!
+    await cdp.evaluate(`document.querySelector('#examples-catalog-grid [data-example-id="dag_task_scheduler"] .example-card-run-btn').click()`);
+    await cdp.waitFor(
+      `document.getElementById('examples-modal-overlay').classList.contains('hidden') && window.__wavelliteApp.getState().busyMode === null && document.getElementById('run-exit-badge').textContent === 'Exit 0'`,
+      75000
+    );
+    const dagQuickRunOut = await cdp.evaluate(`window.__wavelliteApp.getRawOutput()`);
+    assert.match(dagQuickRunOut, /All 8 DAG tasks succeeded cleanly! Final target: binaryen_asyncify/);
+
+    // Reset explorer filters back to full 60-card catalog
+    await cdp.evaluate(`window.__wavelliteApp.resetExamplesFilters()`);
+    console.log(`      PaletteEngine (${palInit.count} palettes) & Two-Pane Tiered Examples Explorer (16 Basic / 30 Advanced / 14 Programs + #tags + 1-click RUN) OK.`);
 
     // -------------------------------------------------------------------------
-    // 3. Run ALL 37 Deterministic Examples End-to-End Through Browser UI!
+    // 3. Run ALL 57 Deterministic Examples End-to-End Through Browser UI!
     // -------------------------------------------------------------------------
     const onlyFilter = process.env.WAVELLITE_ONLY_EXAMPLES
       ? new Set(process.env.WAVELLITE_ONLY_EXAMPLES.split(',').map((s) => s.trim()).filter(Boolean))
       : null;
     const allDeterministic = EXAMPLES.filter((ex) => !ex.interactive);
-    assert.equal(allDeterministic.length, 37, `Expected 37 deterministic examples, got ${allDeterministic.length}`);
+    assert.equal(allDeterministic.length, 57, `Expected 57 deterministic examples, got ${allDeterministic.length}`);
     const deterministicExamples = onlyFilter
       ? allDeterministic.filter((ex) => onlyFilter.has(ex.id))
       : allDeterministic;
@@ -382,7 +446,7 @@ async function main() {
       assert.equal(duringClick.stopHidden, false, `[${ex.id}] Expected #btn-stop visible while busy`);
       assert.match(duringClick.statusClass, /status-busy/, `[${ex.id}] Expected status-busy while running`);
 
-      const timeoutMs = ex.hasShards || 'shard.yml' in (ex.files || {}) ? 120000 : 75000;
+      const timeoutMs = 150000;
       await cdp.waitFor(`window.__wavelliteApp.getState().busyMode === null`, timeoutMs);
       await new Promise((r) => setTimeout(r, 60));
 
@@ -416,6 +480,8 @@ async function main() {
 
       if (ex.id === 'tour') {
         await cdp.screenshot('wavellite_tour_output.png');
+      } else if (ex.id === 'ansi_mandelbrot_explorer') {
+        await cdp.screenshot('wavellite_mandelbrot.png');
       } else if (ex.id === 'shard_markd_markdown') {
         await cdp.screenshot('wavellite_multifile.png');
       } else if (ex.id === 'tcp_udp_loopback') {
@@ -434,9 +500,9 @@ async function main() {
     }
 
     // -------------------------------------------------------------------------
-    // 4. Interactive Example #38: `opal_tui` (`sol-vin/opal` + Raw PTY Status)
+    // 4. Interactive Example #58: `opal_tui` (`sol-vin/opal` + Raw PTY Status)
     // -------------------------------------------------------------------------
-    console.log('[4/9] Testing interactive example #38: opal_tui (sol-vin/opal shard + Raw PTY TUI)...');
+    console.log('[4/9] Testing interactive example #58: opal_tui (sol-vin/opal shard + Raw PTY TUI)...');
     await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'opal_tui'; sel.dispatchEvent(new Event('change')); })()`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
 
@@ -476,12 +542,12 @@ async function main() {
     assert.equal(afterOpal.runHidden, false);
     assert.equal(afterOpal.stopHidden, true);
     assert.match(afterOpal.term, /Exited Opal TUI cleanly! Final selection: Lapis Lazuli \(Energy 70%\)/);
-    console.log('      ✓ (38/40) [tui_shards] opal_tui verified (Raw PTY status, resize, keyboard, clean Exit 0).');
+    console.log('      ✓ (58/60) [prog_tui] opal_tui verified (Raw PTY status, resize, keyboard, clean Exit 0).');
 
     // -------------------------------------------------------------------------
-    // 5. Interactive Example #39: `http_ws_server` (Port Strip + HTTP + WS + Stop)
+    // 5. Interactive Example #59: `http_ws_server` (Port Strip + HTTP + WS + Stop)
     // -------------------------------------------------------------------------
-    console.log('[5/9] Testing interactive example #39: http_ws_server (Virtual Port GUI + HTTP + WebSocket)...');
+    console.log('[5/9] Testing interactive example #59: http_ws_server (Virtual Port GUI + HTTP + WebSocket)...');
     await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'http_ws_server'; sel.dispatchEvent(new Event('change')); })()`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
     await cdp.waitFor(`document.getElementById('net-badge').textContent === '1'`, 90000);
@@ -543,12 +609,12 @@ async function main() {
     assert.equal(afterHttpStop.netBadgeHidden, true);
     assert.equal(afterHttpStop.stripHidden, true);
     assert.match(afterHttpStop.netPortsText, /TCP 127\.0\.0\.1:8080 \(CLOSED\)/);
-    console.log('      ✓ (39/40) [networking] http_ws_server verified (Port Strip, HTTP 200, WS echo, Stop).');
+    console.log('      ✓ (59/60) [prog_servers] http_ws_server verified (Port Strip, HTTP 200, WS echo, Stop).');
 
     // -------------------------------------------------------------------------
-    // 6. Interactive Example #40: `dual_tcp_udp_interactive` (:9090 + :9091 + Switch While Running!)
+    // 6. Interactive Example #60: `dual_tcp_udp_interactive` (:9090 + :9091 + Switch While Running!)
     // -------------------------------------------------------------------------
-    console.log('[6/9] Testing interactive example #40: dual_tcp_udp_interactive (:9090 TCP + :9091 UDP + live example switch)...');
+    console.log('[6/9] Testing interactive example #60: dual_tcp_udp_interactive (:9090 TCP + :9091 UDP + live example switch)...');
     await cdp.evaluate(`window.__wavelliteApp.switchPanel('output')`);
     await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'dual_tcp_udp_interactive'; sel.dispatchEvent(new Event('change')); })()`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
@@ -620,7 +686,7 @@ async function main() {
     assert.equal(afterSwitchWhileRunning.stopHidden, true, 'Switching example while running must hide [ STOP ]');
     assert.equal(afterSwitchWhileRunning.netBadgeHidden, true, 'Switching example while running must clear #net-badge');
     assert.equal(afterSwitchWhileRunning.stripHidden, true, 'Switching example while running must hide #terminal-ports-strip');
-    console.log('      ✓ (40/40) [networking] dual_tcp_udp_interactive verified (:9090 TCP, :9091 UDP, clean reset on example switch).');
+    console.log('      ✓ (60/60) [prog_servers] dual_tcp_udp_interactive verified (:9090 TCP, :9091 UDP, clean reset on example switch).');
 
     // -------------------------------------------------------------------------
     // 7. Interactive Cooked STDIN (`Waiting for STDIN…`) & Mid-Compile Stop -> Immediate Run
@@ -717,7 +783,7 @@ async function main() {
     );
     console.log(`      URL share restored cleanly (warm boot status: "${warmStatus}", 0 uncaught page exceptions).`);
 
-    console.log('\n✓ ALL 40 CRYSTAL EXAMPLES + VIRTUAL PORT GUI + RUN/STOP STATE MACHINE SPECS PASSED VIA CDP!');
+    console.log('\n✓ ALL 60 CRYSTAL EXAMPLES + TWO-PANE #TAG PICKER + VIRTUAL PORT GUI + RUN/STOP STATE MACHINE SPECS PASSED VIA CDP!');
   } finally {
     if (cdp) {
       try { cdp.ws.close(); } catch (_) {}

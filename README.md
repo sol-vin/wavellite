@@ -3,7 +3,7 @@
 <!-- carbon:badges -->
 [![CI](https://github.com/sol-vin/wavellite/actions/workflows/ci.yml/badge.svg)](https://github.com/sol-vin/wavellite/actions/workflows/ci.yml)
 [![Crystal](https://img.shields.io/badge/crystal-%3E%3D%201.20.0-black.svg)](https://crystal-lang.org)
-[![Version](https://img.shields.io/badge/version-0.1.10-blue.svg)](https://github.com/sol-vin/wavellite/releases)
+[![Version](https://img.shields.io/badge/version-0.1.11-blue.svg)](https://github.com/sol-vin/wavellite/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-Live%20Playground-blue.svg)](https://sol-vin.github.io/wavellite/)
 <!-- /carbon:badges -->
@@ -17,7 +17,7 @@ The entire site compiles down to static HTML, CSS, JavaScript, and `.wasm` asset
 ## Key Capabilities
 
 - **True In-Browser Crystal Compilation (`wavellite_compiler.wasm`)** — Runs [`sol-vin/crystal`](https://github.com/sol-vin/crystal) (`wasm32-emscripten`) + LLVM 24 `WebAssembly` code generation + in-process `lld::wasm::link` + Binaryen (`--spill-pointers` + `--asyncify`) inside a dedicated Web Worker with an embedded compressed Crystal standard library (`Crystal::VirtualFS`) and full `YAML` / `JSON` / `Regex` / `Gzip` / `Zip` / `Spec` / `ECR` / `Crystal::Parser` link support.
-- **40 Categorized Crystal Feature Examples** — Built-in searchable `EXAMPLES // Crystal Feature Catalog` modal and categorized quick-jump selector across **8 categories** (*Basics & Control Flow*, *Type System & OOP*, *Generics, Macros & AST*, *Concurrency & Fibers*, *Standard Library & Data*, *Low-Level & C ABI*, *Networking & Web*, and *TUIs, PTY & Shards*).
+- **60 Tiered Crystal Examples & Two-Pane `#Tag` Explorer** — Built-in two-pane `EXAMPLES // Crystal Feature Explorer` modal organized into **3 progressive tracks** (**01 // Basic & Fundamentals** [16], **02 // Advanced & Stdlib** [30], and **03 // Whole Programs & Apps** [14]) across **12 dedicated categories**, complete with a grouped category sidebar, faceted `#tag` cloud, `[ MULTI-FILE ]` / `[ INTERACTIVE ]` / `[ SHARD.YML ]` trait filters, and 1-click `[ RUN ]` cards.
 - **`SOL.VIN` Minimalist Layout & 102-Palette Engine** — Retro HTML-core dual `.terminal-window` chrome with an interactive 3D wireframe header cube, `HoldClick` + 102-palette `PaletteEngine` color catalog, and real-time theme synchronization across CodeMirror 6 and `xterm.js`.
 - **Interactive `xterm.js` Virtual PTY & `Opal` TUI Support** — Vendored `xterm.js` terminal emulator backed by a `SharedArrayBuffer` virtual PTY (`coi-serviceworker.js`) supporting raw and cooked modes, SGR mouse tracking, 24-bit TrueColor, alternate screen buffers, `ioctl(TIOCGWINSZ)` live split-pane resize, `poll(fd=0)`, and cooperative Crystal `Fiber`s (`spawn`, `Channel`, `sleep`)—running full-screen [`sol-vin/opal`](https://github.com/sol-vin/opal) TEA TUIs live in the browser.
 - **`shard.yml` Editor & Browser-Native Shards Installer** — First-class YAML-highlighted `shard.yml` workspace tab and **Shards** manager that resolves GitHub Crystal shards (and transitive `dependencies:`), caches source trees in **IndexedDB**, and mounts `lib/<shard>/` directly into `CRYSTAL_PATH`.

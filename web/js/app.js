@@ -48,7 +48,7 @@ import {
 } from '../vendor/codemirror.bundle.js';
 
 import { Terminal, FitAddon, WebLinksAddon } from '../vendor/xterm.bundle.js';
-import { EXAMPLE_CATEGORIES, EXAMPLES } from './examples.js';
+import { EXAMPLE_TIERS, EXAMPLE_CATEGORIES, EXAMPLES } from './examples.js';
 import { encodeWorkspaceToHash, decodeWorkspaceFromHash } from './share.js';
 import {
   DEFAULT_SHARD_YML,
@@ -223,6 +223,7 @@ const state = {
   installedShards: [],
   syncedShardYml: null,
   activePanel: 'output',
+  currentExampleId: null,
   ptyWaitingInput: false,
   listeningPorts: new Map(),
   runPortHistory: new Map(),
@@ -245,9 +246,13 @@ const el = {
   selExamples: document.getElementById('sel-examples'),
   examplesModalOverlay: document.getElementById('examples-modal-overlay'),
   examplesModalClose: document.getElementById('examples-modal-close'),
+  examplesTierBar: document.getElementById('examples-tier-bar'),
   examplesSearchInput: document.getElementById('examples-search-input'),
+  btnExamplesReset: document.getElementById('btn-examples-reset'),
+  examplesTraitBar: document.getElementById('examples-trait-bar'),
   examplesCategoryBar: document.getElementById('examples-category-bar'),
   examplesCategoryDesc: document.getElementById('examples-category-desc'),
+  examplesTagBar: document.getElementById('examples-tag-bar'),
   examplesCatalogGrid: document.getElementById('examples-catalog-grid'),
   btnShare: document.getElementById('btn-share'),
   btnShareLabel: document.getElementById('btn-share-label'),
@@ -2099,8 +2104,18 @@ function abortActiveWorkSilently() {
   }
 }
 
+function syncQuickJumpSelect() {
+  if (!el.selExamples) return;
+  if (state.currentExampleId && EXAMPLES.some((e) => e.id === state.currentExampleId)) {
+    el.selExamples.value = state.currentExampleId;
+  } else {
+    el.selExamples.selectedIndex = 0;
+  }
+}
+
 function loadWorkspaceObject(ws) {
   abortActiveWorkSilently();
+  state.currentExampleId = ws && ws.id ? ws.id : null;
   state.files = Object.assign({}, ws.files);
   const keys = Object.keys(state.files);
   const defaultCr = keys.find((k) => k.endsWith('.cr')) || keys[0];
@@ -2120,6 +2135,7 @@ function loadWorkspaceObject(ws) {
   el.chkRelease.checked = state.release;
   el.stdinTextarea.value = state.stdin;
   el.argvInput.value = state.argv;
+  syncQuickJumpSelect();
   renderDiagnosticsPanel();
   renderStagesPanel();
   selectFileTab(state.activeFile);
@@ -2201,25 +2217,42 @@ function initFileModal() {
   });
 }
 
-// Categorized Examples Dropdown & SOL.VIN Feature Catalog Modal
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Two-Pane Tiered Examples Explorer (Basic / Advanced / Whole Programs + #Tag Cloud)
 function initExamplesCatalog() {
   if (el.btnExamplesLabel) {
     el.btnExamplesLabel.textContent = `[ EXAMPLES (${EXAMPLES.length}) ]`;
   }
 
-  // 1. Populate <optgroup> categorized quick-jump select
+  const tierById = new Map(EXAMPLE_TIERS.map((t) => [t.id, t]));
+  const catById = new Map(EXAMPLE_CATEGORIES.map((c) => [c.id, c]));
   const byCat = new Map();
+  const byTier = new Map();
+  for (const t of EXAMPLE_TIERS) byTier.set(t.id, []);
   for (const cat of EXAMPLE_CATEGORIES) byCat.set(cat.id, []);
+
   for (const ex of EXAMPLES) {
     const cid = byCat.has(ex.category) ? ex.category : EXAMPLE_CATEGORIES[0].id;
     byCat.get(cid).push(ex);
+    const tid = byTier.has(ex.tier) ? ex.tier : (catById.get(cid)?.tier || EXAMPLE_TIERS[0].id);
+    byTier.get(tid).push(ex);
   }
 
+  // 1. Populate <optgroup> quick-jump select grouped clearly by Tier // Category
   for (const cat of EXAMPLE_CATEGORIES) {
     const items = byCat.get(cat.id) || [];
     if (items.length === 0) continue;
+    const tierObj = tierById.get(cat.tier);
+    const tierPrefix = tierObj ? `${tierObj.code} // ${tierObj.shortLabel} — ` : '';
     const grp = document.createElement('optgroup');
-    grp.label = `[ ${cat.label.toUpperCase()} (${items.length}) ]`;
+    grp.label = `[ ${tierPrefix}${(cat.shortLabel || cat.label).toUpperCase()} (${items.length}) ]`;
     for (const ex of items) {
       const opt = document.createElement('option');
       opt.value = ex.id;
@@ -2229,16 +2262,102 @@ function initExamplesCatalog() {
     el.selExamples.appendChild(grp);
   }
 
-  // 2. Interactive Catalog Modal
+  // 2. Explorer Filter State
+  let activeTier = 'all';
   let activeCategory = 'all';
   let searchQuery = '';
+  const activeTags = new Set();
+  const activeTraits = new Set();
+
+  const TRAIT_DEFS = [
+    {
+      id: 'multifile',
+      label: 'MULTI-FILE',
+      icon: 'file',
+      test: (ex) => Object.keys(ex.files || {}).length > 1,
+    },
+    {
+      id: 'interactive',
+      label: 'INTERACTIVE',
+      icon: 'bolt',
+      test: (ex) => Boolean(ex.interactive),
+    },
+    {
+      id: 'shards',
+      label: 'SHARD.YML',
+      icon: 'box-archive',
+      test: (ex) => Boolean(ex.hasShards || ('shard.yml' in (ex.files || {}))),
+    },
+  ];
+
+  function hasAnyActiveFilter() {
+    return (
+      activeTier !== 'all' ||
+      activeCategory !== 'all' ||
+      activeTags.size > 0 ||
+      activeTraits.size > 0 ||
+      searchQuery.trim().length > 0
+    );
+  }
+
+  function resetAllFilters() {
+    activeTier = 'all';
+    activeCategory = 'all';
+    activeTags.clear();
+    activeTraits.clear();
+    searchQuery = '';
+    if (el.examplesSearchInput) el.examplesSearchInput.value = '';
+    renderCatalog();
+  }
+
+  function matchesTraitsAndQuery(ex, { checkTags = true } = {}) {
+    for (const tr of TRAIT_DEFS) {
+      if (activeTraits.has(tr.id) && !tr.test(ex)) return false;
+    }
+
+    if (checkTags && activeTags.size > 0) {
+      const exTagsLower = new Set((ex.tags || []).map((t) => t.toLowerCase()));
+      for (const reqTag of activeTags) {
+        if (!exTagsLower.has(reqTag.toLowerCase())) return false;
+      }
+    }
+
+    const rawQ = searchQuery.trim().toLowerCase();
+    if (!rawQ) return true;
+
+    const terms = rawQ.split(/\s+/).filter(Boolean);
+    const tierObj = tierById.get(ex.tier);
+    const catObj = catById.get(ex.category);
+    const hay = [
+      ex.id,
+      ex.label,
+      ex.summary || '',
+      ex.tier || '',
+      tierObj ? tierObj.label : '',
+      catObj ? catObj.label : '',
+      ...(ex.tags || []).map((t) => `#${t} ${t}`),
+      ...Object.keys(ex.files || {}),
+    ]
+      .join(' ')
+      .toLowerCase();
+
+    return terms.every((term) => hay.includes(term));
+  }
 
   const closeModal = () => {
     if (el.examplesModalOverlay) el.examplesModalOverlay.classList.add('hidden');
   };
 
-  const openModal = (catId = null) => {
-    if (catId) activeCategory = catId;
+  const openModal = (filterId = null) => {
+    if (filterId) {
+      if (tierById.has(filterId)) {
+        activeTier = filterId;
+        activeCategory = 'all';
+      } else if (catById.has(filterId)) {
+        activeCategory = filterId;
+        activeTier = catById.get(filterId).tier || 'all';
+      }
+    }
     renderCatalog();
     if (el.examplesModalOverlay) {
       el.examplesModalOverlay.classList.remove('hidden');
@@ -2246,106 +2365,398 @@ function initExamplesCatalog() {
     }
   };
 
-  const selectExampleItem = (ex) => {
+  const selectExampleItem = (ex, { runImmediately = false } = {}) => {
     loadWorkspaceObject(ex);
-    const catObj = EXAMPLE_CATEGORIES.find((c) => c.id === ex.category);
-    const catTag = catObj ? `[${catObj.label}] ` : '';
-    clearTerminal(`Loaded ${catTag}"${ex.label}". Press [ RUN ] (Ctrl+Enter) to compile and execute.`);
+    const tierObj = tierById.get(ex.tier);
+    const catObj = catById.get(ex.category);
+    const prefix = [tierObj ? tierObj.shortLabel : '', catObj ? catObj.shortLabel || catObj.label : '']
+      .filter(Boolean)
+      .join(' // ');
+    clearTerminal(
+      `Loaded [${prefix}] "${ex.label}". Press [ RUN ] (Ctrl+Enter) to compile and execute.`
+    );
     closeModal();
+    if (runImmediately) {
+      triggerRun();
+    }
   };
+
+  function toggleTagFilter(tag) {
+    let foundKey = null;
+    for (const existing of activeTags) {
+      if (existing.toLowerCase() === tag.toLowerCase()) {
+        foundKey = existing;
+        break;
+      }
+    }
+    if (foundKey) activeTags.delete(foundKey);
+    else activeTags.add(tag);
+    renderCatalog();
+  }
+
+  function createExampleCard(ex) {
+    const tierObj = tierById.get(ex.tier) || EXAMPLE_TIERS[0];
+    const catObj = catById.get(ex.category);
+    const fileKeys = Object.keys(ex.files || {});
+    const hasShardYml = Boolean(ex.hasShards || 'shard.yml' in (ex.files || {}));
+    const isCurrent = state.currentExampleId === ex.id;
+
+    const metaParts = [];
+    if (isCurrent) metaParts.push('LOADED');
+    if (fileKeys.length > 1) metaParts.push(`${fileKeys.length} FILES`);
+    else metaParts.push('1 FILE');
+    if (hasShardYml) metaParts.push('SHARD.YML');
+    if (ex.interactive) {
+      metaParts.push(ex.category === 'prog_servers' ? 'LIVE SERVER' : 'LIVE TUI');
+    } else if (ex.argv) {
+      metaParts.push('ARGV');
+    } else if (ex.stdin) {
+      metaParts.push('STDIN');
+    }
+
+    const tierBadgeLabel =
+      ex.tier === 'programs' ? 'PROGRAM' : ex.tier === 'advanced' ? 'ADVANCED' : 'BASIC';
+    const catShort = catObj ? (catObj.shortLabel || catObj.label).toUpperCase() : '';
+
+    const card = document.createElement('article');
+    card.className = 'example-card' + (isCurrent ? ' example-card-current' : '');
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
+    card.dataset.exampleId = ex.id;
+    card.dataset.tier = ex.tier || tierObj.id;
+    card.dataset.category = ex.category;
+
+    const filesStripHtml =
+      fileKeys.length > 1
+        ? `<div class="example-card-files" title="${escapeHtml(fileKeys.join(', '))}">FILES: ${fileKeys
+            .map(escapeHtml)
+            .join(' • ')}</div>`
+        : '';
+
+    card.innerHTML = `
+      <div>
+        <div class="example-card-top">
+          <span class="example-tier-pill tier-${escapeHtml(ex.tier || 'basic')}">[ ${tierBadgeLabel}${catShort ? ' // ' + escapeHtml(catShort) : ''} ]</span>
+          <span class="example-card-meta">[ ${escapeHtml(metaParts.join(' • '))} ]</span>
+        </div>
+        <div class="example-card-title">${escapeHtml(ex.label)}</div>
+        <p class="example-card-summary">${escapeHtml(ex.summary || '')}</p>
+        ${filesStripHtml}
+      </div>
+      <div class="example-card-bottom">
+        <div class="example-card-tags"></div>
+        <div class="example-card-actions">
+          <button type="button" class="example-card-run-btn" title="Load workspace and immediately compile &amp; run">${uiSvg('play')}<span>[ RUN ]</span></button>
+        </div>
+      </div>
+    `;
+
+    const tagsWrap = card.querySelector('.example-card-tags');
+    for (const t of ex.tags || []) {
+      const isTagOn = Array.from(activeTags).some((at) => at.toLowerCase() === t.toLowerCase());
+      const tagBtn = document.createElement('button');
+      tagBtn.type = 'button';
+      tagBtn.className = 'example-tag' + (isTagOn ? ' active' : '');
+      tagBtn.dataset.tag = t;
+      tagBtn.title = `Filter catalog by #${t}`;
+      tagBtn.textContent = `#${t}`;
+      tagBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        toggleTagFilter(t);
+      });
+      tagsWrap.appendChild(tagBtn);
+    }
+
+    const runBtn = card.querySelector('.example-card-run-btn');
+    if (runBtn) {
+      runBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        selectExampleItem(ex, { runImmediately: true });
+      });
+    }
+
+    card.addEventListener('click', () => selectExampleItem(ex, { runImmediately: false }));
+    card.addEventListener('keydown', (ev) => {
+      if (ev.target === card && (ev.key === 'Enter' || ev.key === ' ')) {
+        ev.preventDefault();
+        selectExampleItem(ex, { runImmediately: false });
+      }
+    });
+
+    return card;
+  }
 
   function renderCatalog() {
     if (!el.examplesCategoryBar || !el.examplesCatalogGrid) return;
-    el.examplesCategoryBar.innerHTML = '';
 
-    const allBtn = document.createElement('button');
-    allBtn.type = 'button';
-    allBtn.className = 'example-cat-btn' + (activeCategory === 'all' ? ' active' : '');
-    allBtn.dataset.category = 'all';
-    allBtn.innerHTML = `${uiSvg('list')} <span>[ ALL (${EXAMPLES.length}) ]</span>`;
-    allBtn.addEventListener('click', () => {
-      activeCategory = 'all';
-      renderCatalog();
-    });
-    el.examplesCategoryBar.appendChild(allBtn);
-
-    for (const cat of EXAMPLE_CATEGORIES) {
-      const count = (byCat.get(cat.id) || []).length;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'example-cat-btn' + (activeCategory === cat.id ? ' active' : '');
-      btn.dataset.category = cat.id;
-      btn.innerHTML = `${uiSvg(cat.icon || 'code')} <span>[ ${cat.label.toUpperCase()} (${count}) ]</span>`;
-      btn.addEventListener('click', () => {
-        activeCategory = cat.id;
-        renderCatalog();
-      });
-      el.examplesCategoryBar.appendChild(btn);
+    if (el.btnExamplesReset) {
+      el.btnExamplesReset.classList.toggle('hidden', !hasAnyActiveFilter());
     }
 
-    if (el.examplesCategoryDesc) {
-      if (activeCategory === 'all') {
-        el.examplesCategoryDesc.textContent =
-          `Showing all ${EXAMPLES.length} verified Crystal WebAssembly workspaces across ${EXAMPLE_CATEGORIES.length} categories.`;
-      } else {
-        const curCat = EXAMPLE_CATEGORIES.find((c) => c.id === activeCategory);
-        el.examplesCategoryDesc.textContent = curCat ? `${curCat.label} — ${curCat.desc}` : '';
+    // A. Render Top Tier Switcher Tabs
+    if (el.examplesTierBar) {
+      el.examplesTierBar.innerHTML = '';
+      const allTierCount = EXAMPLES.filter((ex) => matchesTraitsAndQuery(ex)).length;
+      const allTierBtn = document.createElement('button');
+      allTierBtn.type = 'button';
+      allTierBtn.className = 'example-tier-tab' + (activeTier === 'all' ? ' active' : '');
+      allTierBtn.dataset.tier = 'all';
+      allTierBtn.innerHTML = `${uiSvg('list')}<span>[ ALL TRACKS (${allTierCount}) ]</span>`;
+      allTierBtn.addEventListener('click', () => {
+        activeTier = 'all';
+        renderCatalog();
+      });
+      el.examplesTierBar.appendChild(allTierBtn);
+
+      for (const tier of EXAMPLE_TIERS) {
+        const cnt = (byTier.get(tier.id) || []).filter((ex) => matchesTraitsAndQuery(ex)).length;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'example-tier-tab' + (activeTier === tier.id ? ' active' : '');
+        btn.dataset.tier = tier.id;
+        btn.title = tier.desc;
+        btn.innerHTML = `${uiSvg(tier.icon || 'sparkles')}<span>[ ${tier.code} // ${tier.label.toUpperCase()} (${cnt}) ]</span>`;
+        btn.addEventListener('click', () => {
+          activeTier = tier.id;
+          if (activeCategory !== 'all') {
+            const c = catById.get(activeCategory);
+            if (!c || c.tier !== tier.id) activeCategory = 'all';
+          }
+          renderCatalog();
+        });
+        el.examplesTierBar.appendChild(btn);
       }
     }
 
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = EXAMPLES.filter((ex) => {
+    // B. Render Trait Filter Buttons ([ MULTI-FILE ], [ INTERACTIVE ], [ SHARD.YML ])
+    if (el.examplesTraitBar) {
+      el.examplesTraitBar.innerHTML = '';
+      for (const tr of TRAIT_DEFS) {
+        const isActive = activeTraits.has(tr.id);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'example-trait-btn' + (isActive ? ' active' : '');
+        btn.dataset.trait = tr.id;
+        btn.innerHTML = `${uiSvg(tr.icon)}<span>[ ${tr.label} ]</span>`;
+        btn.addEventListener('click', () => {
+          if (activeTraits.has(tr.id)) activeTraits.delete(tr.id);
+          else activeTraits.add(tr.id);
+          renderCatalog();
+        });
+        el.examplesTraitBar.appendChild(btn);
+      }
+    }
+
+    // C. Render Grouped Left Category Sidebar
+    el.examplesCategoryBar.innerHTML = '';
+    const tierScopedAll = EXAMPLES.filter(
+      (ex) => (activeTier === 'all' || ex.tier === activeTier) && matchesTraitsAndQuery(ex)
+    ).length;
+
+    const allCatBtn = document.createElement('button');
+    allCatBtn.type = 'button';
+    allCatBtn.className = 'example-cat-btn' + (activeCategory === 'all' ? ' active' : '');
+    allCatBtn.dataset.category = 'all';
+    allCatBtn.innerHTML = `
+      <span class="example-cat-btn-left">${uiSvg('list')}<span>ALL CATEGORIES</span></span>
+      <span class="example-cat-count">${tierScopedAll}</span>
+    `;
+    allCatBtn.addEventListener('click', () => {
+      activeCategory = 'all';
+      renderCatalog();
+    });
+    el.examplesCategoryBar.appendChild(allCatBtn);
+
+    for (const tier of EXAMPLE_TIERS) {
+      const groupDiv = document.createElement('div');
+      groupDiv.className = 'examples-sidebar-group';
+
+      const hdrBtn = document.createElement('button');
+      hdrBtn.type = 'button';
+      hdrBtn.className = 'examples-sidebar-group-hdr';
+      hdrBtn.title = `View all ${tier.label} examples`;
+      const tierCount = (byTier.get(tier.id) || []).filter((ex) => matchesTraitsAndQuery(ex)).length;
+      hdrBtn.innerHTML = `<span>${tier.code} // ${tier.shortLabel}</span><span>(${tierCount})</span>`;
+      hdrBtn.addEventListener('click', () => {
+        activeTier = tier.id;
+        activeCategory = 'all';
+        renderCatalog();
+      });
+      groupDiv.appendChild(hdrBtn);
+
+      for (const cat of EXAMPLE_CATEGORIES) {
+        if (cat.tier !== tier.id) continue;
+        const catMatches = (byCat.get(cat.id) || []).filter((ex) => matchesTraitsAndQuery(ex)).length;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className =
+          'example-cat-btn' +
+          (activeCategory === cat.id ? ' active' : '') +
+          (catMatches === 0 ? ' cat-zero' : '');
+        btn.dataset.category = cat.id;
+        btn.title = `${cat.label} — ${cat.desc}`;
+        btn.innerHTML = `
+          <span class="example-cat-btn-left">${uiSvg(cat.icon || 'code')}<span>${escapeHtml(cat.shortLabel || cat.label)}</span></span>
+          <span class="example-cat-count">${catMatches}</span>
+        `;
+        btn.addEventListener('click', () => {
+          activeCategory = cat.id;
+          if (activeTier !== 'all' && activeTier !== cat.tier) {
+            activeTier = cat.tier;
+          }
+          renderCatalog();
+        });
+        groupDiv.appendChild(btn);
+      }
+
+      el.examplesCategoryBar.appendChild(groupDiv);
+    }
+
+    // D. Compute Scope & Render Interactive #Tag Cloud Bar
+    const tagPoolExamples = EXAMPLES.filter((ex) => {
+      if (activeTier !== 'all' && ex.tier !== activeTier) return false;
       if (activeCategory !== 'all' && ex.category !== activeCategory) return false;
-      if (!q) return true;
-      const hay = [
-        ex.label,
-        ex.summary || '',
-        ex.category || '',
-        ...(ex.tags || []),
-        ...Object.keys(ex.files || {}),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(q);
+      return matchesTraitsAndQuery(ex, { checkTags: false });
     });
 
+    if (el.examplesTagBar) {
+      const tagCounts = new Map();
+      const canonicalCase = new Map();
+      for (const ex of tagPoolExamples) {
+        for (const t of ex.tags || []) {
+          const low = t.toLowerCase();
+          if (!canonicalCase.has(low)) canonicalCase.set(low, t);
+          tagCounts.set(low, (tagCounts.get(low) || 0) + 1);
+        }
+      }
+      for (const activeT of activeTags) {
+        const low = activeT.toLowerCase();
+        if (!canonicalCase.has(low)) canonicalCase.set(low, activeT);
+        if (!tagCounts.has(low)) tagCounts.set(low, 0);
+      }
+
+      const sortedTagKeys = Array.from(tagCounts.keys())
+        .sort((a, b) => {
+          const aOn = Array.from(activeTags).some((t) => t.toLowerCase() === a) ? 1 : 0;
+          const bOn = Array.from(activeTags).some((t) => t.toLowerCase() === b) ? 1 : 0;
+          if (aOn !== bOn) return bOn - aOn;
+          const diff = (tagCounts.get(b) || 0) - (tagCounts.get(a) || 0);
+          return diff !== 0 ? diff : a.localeCompare(b);
+        })
+        .slice(0, 18);
+
+      el.examplesTagBar.innerHTML = '<span class="examples-tag-bar-label">[ FILTER BY #TAG ]:</span>';
+      for (const low of sortedTagKeys) {
+        const disp = canonicalCase.get(low) || low;
+        const cnt = tagCounts.get(low) || 0;
+        const isOn = Array.from(activeTags).some((t) => t.toLowerCase() === low);
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'example-tag-chip' + (isOn ? ' active' : '');
+        chip.dataset.tag = disp;
+        chip.innerHTML = `<span>#${escapeHtml(disp)}</span><span class="example-tag-chip-count">(${cnt})</span>`;
+        chip.addEventListener('click', () => toggleTagFilter(disp));
+        el.examplesTagBar.appendChild(chip);
+      }
+    }
+
+    // E. Filter Matching Examples & Render Context Summary Strip
+    const filtered = EXAMPLES.filter((ex) => {
+      if (activeTier !== 'all' && ex.tier !== activeTier) return false;
+      if (activeCategory !== 'all' && ex.category !== activeCategory) return false;
+      return matchesTraitsAndQuery(ex, { checkTags: true });
+    });
+
+    if (el.examplesCategoryDesc) {
+      let scopeDesc = '';
+      if (activeCategory !== 'all') {
+        const c = catById.get(activeCategory);
+        const t = c ? tierById.get(c.tier) : null;
+        scopeDesc = c
+          ? `<strong>[${t ? t.code + ' // ' + t.shortLabel : 'CATEGORY'}] ${escapeHtml(c.label)}</strong> — ${escapeHtml(c.desc)}`
+          : '';
+      } else if (activeTier !== 'all') {
+        const t = tierById.get(activeTier);
+        scopeDesc = t
+          ? `<strong>[${t.code} // ${escapeHtml(t.label)}]</strong> — ${escapeHtml(t.desc)}`
+          : '';
+      } else {
+        scopeDesc = `Showing <strong>${filtered.length}</strong> of <strong>${EXAMPLES.length}</strong> verified Crystal WebAssembly workspaces across 3 tracks &amp; ${EXAMPLE_CATEGORIES.length} categories.`;
+      }
+
+      el.examplesCategoryDesc.innerHTML = '';
+      const leftSpan = document.createElement('span');
+      leftSpan.innerHTML = scopeDesc;
+      el.examplesCategoryDesc.appendChild(leftSpan);
+
+      if (hasAnyActiveFilter()) {
+        const rightWrap = document.createElement('div');
+        rightWrap.className = 'examples-active-filters';
+
+        const countSpan = document.createElement('span');
+        countSpan.style.fontFamily = 'var(--font-mono)';
+        countSpan.style.fontSize = '0.72rem';
+        countSpan.textContent = `${filtered.length} match${filtered.length === 1 ? '' : 'es'}`;
+        rightWrap.appendChild(countSpan);
+
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'export-btn mini-btn';
+        clearBtn.textContent = '[ SHOW ALL 60 ]';
+        clearBtn.addEventListener('click', resetAllFilters);
+        rightWrap.appendChild(clearBtn);
+        el.examplesCategoryDesc.appendChild(rightWrap);
+      }
+    }
+
+    // F. Render Grouped Category Sections + Cards inside #examples-catalog-grid
     el.examplesCatalogGrid.innerHTML = '';
     if (filtered.length === 0) {
-      el.examplesCatalogGrid.innerHTML = '<div class="empty-state">No Crystal examples match your filter.</div>';
+      const emptyDiv = document.createElement('div');
+      emptyDiv.className = 'empty-state';
+      emptyDiv.innerHTML =
+        'No Crystal examples match the active filters. <button type="button" class="export-btn mini-btn" id="btn-empty-reset">[ RESET FILTERS ]</button>';
+      el.examplesCatalogGrid.appendChild(emptyDiv);
+      const emptyReset = emptyDiv.querySelector('#btn-empty-reset');
+      if (emptyReset) emptyReset.addEventListener('click', resetAllFilters);
       return;
     }
 
-    for (const ex of filtered) {
-      const catObj = EXAMPLE_CATEGORIES.find((c) => c.id === ex.category);
-      const fileKeys = Object.keys(ex.files || {});
-      const hasShardYml = 'shard.yml' in (ex.files || {});
-      const metaParts = [];
-      if (fileKeys.length > 1) metaParts.push(`${fileKeys.length} FILES`);
-      if (hasShardYml) metaParts.push('SHARD.YML');
-      if (ex.interactive) metaParts.push('INTERACTIVE');
+    if (activeCategory !== 'all') {
+      const grid = document.createElement('div');
+      grid.className = 'examples-cards-grid';
+      for (const ex of filtered) {
+        grid.appendChild(createExampleCard(ex));
+      }
+      el.examplesCatalogGrid.appendChild(grid);
+      return;
+    }
 
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'example-card';
-      card.dataset.exampleId = ex.id;
+    // Group visible items by Category (preserving progressive Basic -> Advanced -> Whole Programs order!)
+    for (const cat of EXAMPLE_CATEGORIES) {
+      const catItems = filtered.filter((ex) => ex.category === cat.id);
+      if (catItems.length === 0) continue;
+      const tierObj = tierById.get(cat.tier);
 
-      const tagsHtml = (ex.tags || [])
-        .map((t) => `<span class="example-tag">${t}</span>`)
-        .join('');
+      const section = document.createElement('section');
+      section.className = 'examples-section-block';
+      section.dataset.sectionCategory = cat.id;
 
-      card.innerHTML = `
-        <div>
-          <div class="example-card-top">
-            <span class="example-card-cat">[ ${(catObj ? catObj.label : ex.category || 'CRYSTAL').toUpperCase()} ]</span>
-            <span class="example-card-meta">${metaParts.length ? '[ ' + metaParts.join(' • ') + ' ]' : '[ 1 FILE ]'}</span>
-          </div>
-          <div class="example-card-title">${ex.label}</div>
-          <p class="example-card-summary">${ex.summary || ''}</p>
-        </div>
-        <div class="example-card-tags">${tagsHtml}</div>
+      const hdr = document.createElement('div');
+      hdr.className = 'examples-section-header';
+      hdr.innerHTML = `
+        <span class="examples-section-title">[ ${tierObj ? tierObj.code + ' // ' + tierObj.shortLabel : 'TRACK'} ] ${escapeHtml(cat.label.toUpperCase())} (${catItems.length})</span>
+        <span class="examples-section-sub">${escapeHtml(cat.desc)}</span>
       `;
-      card.addEventListener('click', () => selectExampleItem(ex));
-      el.examplesCatalogGrid.appendChild(card);
+      section.appendChild(hdr);
+
+      const grid = document.createElement('div');
+      grid.className = 'examples-cards-grid';
+      for (const ex of catItems) {
+        grid.appendChild(createExampleCard(ex));
+      }
+      section.appendChild(grid);
+      el.examplesCatalogGrid.appendChild(section);
     }
   }
 
@@ -2354,6 +2765,9 @@ function initExamplesCatalog() {
   }
   if (el.examplesModalClose) {
     el.examplesModalClose.addEventListener('click', closeModal);
+  }
+  if (el.btnExamplesReset) {
+    el.btnExamplesReset.addEventListener('click', resetAllFilters);
   }
   if (el.examplesModalOverlay) {
     el.examplesModalOverlay.addEventListener('click', (ev) => {
@@ -2372,7 +2786,7 @@ function initExamplesCatalog() {
     }
   });
 
-  return { openModal, closeModal };
+  return { openModal, closeModal, resetAllFilters };
 }
 
 // Boot Application
@@ -2404,6 +2818,7 @@ async function boot() {
     initialWs = EXAMPLES[0];
   }
 
+  state.currentExampleId = initialWs.id || null;
   state.files = Object.assign({}, initialWs.files);
   const initKeys = Object.keys(state.files);
   const initCr = initKeys.find((k) => k.endsWith('.cr')) || initKeys[0];
@@ -2416,6 +2831,7 @@ async function boot() {
   el.chkRelease.checked = state.release;
   el.stdinTextarea.value = state.stdin;
   el.argvInput.value = state.argv;
+  syncQuickJumpSelect();
 
   initXterm();
   clearTerminal('Press Run (Ctrl+Enter) to compile and execute Crystal directly in WebAssembly.');
@@ -2498,8 +2914,9 @@ async function boot() {
     syncShards: (opts) => syncWorkspaceShards(opts),
     sendHttpRequest: () => sendUiHttpRequest(),
     switchPanel: (name) => switchOutputPanel(name),
-    openExamplesModal: (catId) => examplesCtrl.openModal(catId),
-    getExamplesCatalog: () => ({ categories: EXAMPLE_CATEGORIES, examples: EXAMPLES }),
+    openExamplesModal: (filterId) => examplesCtrl.openModal(filterId),
+    resetExamplesFilters: () => examplesCtrl.resetAllFilters(),
+    getExamplesCatalog: () => ({ tiers: EXAMPLE_TIERS, categories: EXAMPLE_CATEGORIES, examples: EXAMPLES }),
     run: () => triggerRun(),
     stop: () => triggerStop(),
     format: () => triggerFormat(),
@@ -2575,7 +2992,6 @@ async function boot() {
       loadWorkspaceObject(ex);
       clearTerminal('Loaded example "' + ex.label + '". Press Run (Ctrl+Enter) to compile.');
     }
-    el.selExamples.selectedIndex = 0;
   });
   for (const tabBtn of el.panelTabs) {
     tabBtn.addEventListener('click', () => switchOutputPanel(tabBtn.dataset.panel));
