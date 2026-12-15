@@ -84,66 +84,109 @@ const NET_RING_SIZE = 262144;
 
 const TERM_RESET_SEQ = '\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?25h\x1b[0m';
 
-const XTERM_DARK_THEME = {
-  background: '#090d12',
-  foreground: '#e2e8f0',
-  cursor: '#34d399',
-  cursorAccent: '#090d12',
-  selectionBackground: 'rgba(52, 211, 153, 0.28)',
-  black: '#0f172a',
-  red: '#f87171',
-  green: '#34d399',
-  yellow: '#fde047',
-  blue: '#38bdf8',
-  magenta: '#c084fc',
-  cyan: '#22d3ee',
-  white: '#e2e8f0',
-  brightBlack: '#64748b',
-  brightRed: '#fca5a5',
-  brightGreen: '#6ee7b7',
-  brightYellow: '#fef08a',
-  brightBlue: '#7dd3fc',
-  brightMagenta: '#d8b4fe',
-  brightCyan: '#67e8f9',
-  brightWhite: '#f8fafc',
-};
+function parseCssRgb(colorStr, fallback = [28, 28, 30]) {
+  if (!colorStr || typeof colorStr !== 'string') return fallback;
+  const s = colorStr.trim();
+  const hex = s.startsWith('#') ? s.slice(1) : s;
+  if (/^[0-9a-fA-F]{3}$/.test(hex)) {
+    return [
+      parseInt(hex[0] + hex[0], 16),
+      parseInt(hex[1] + hex[1], 16),
+      parseInt(hex[2] + hex[2], 16),
+    ];
+  }
+  if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+    return [
+      parseInt(hex.slice(0, 2), 16),
+      parseInt(hex.slice(2, 4), 16),
+      parseInt(hex.slice(4, 6), 16),
+    ];
+  }
+  const m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (m) return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)];
+  return fallback;
+}
 
-const XTERM_LIGHT_THEME = Object.assign({}, XTERM_DARK_THEME, {
-  background: '#0f172a',
-});
+function buildXtermThemeFromPalette(colors = {}) {
+  const rootStyle = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
+  const pick = (key, cssVar, fb) =>
+    (colors && colors[key]) || (rootStyle && rootStyle.getPropertyValue(cssVar).trim()) || fb;
 
-// Syntax highlight theme tuned for Crystal & YAML
-const wavelliteDarkHighlight = HighlightStyle.define([
-  { tag: tags.keyword, color: '#34d399', fontWeight: '600' },
-  { tag: [tags.controlKeyword, tags.definitionKeyword], color: '#10b981', fontWeight: '600' },
-  { tag: [tags.typeName, tags.className, tags.namespace], color: '#38bdf8' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: '#93c5fd' },
-  { tag: [tags.string, tags.special(tags.string)], color: '#fde047' },
-  { tag: tags.regexp, color: '#fb923c' },
-  { tag: [tags.number, tags.bool, tags.null], color: '#c084fc' },
-  { tag: [tags.atom, tags.labelName], color: '#67e8f9' },
-  { tag: tags.variableName, color: '#e2e8f0' },
-  { tag: tags.propertyName, color: '#5eead4' },
-  { tag: tags.operator, color: '#5eead4' },
-  { tag: tags.comment, color: '#64748b', fontStyle: 'italic' },
-  { tag: tags.meta, color: '#f472b6' },
+  const bg = pick('bg_window', '--bg-window', '') || pick('bg_color', '--bg-color', '#faf6ee');
+  const fg = pick('text_color', '--text-color', '#1c1c1e');
+  const dim = pick('text_dim', '--text-dim', '#545458');
+  const cursor = pick('border_active', '--border-active', '') || pick('accent_color', '--accent-color', fg);
+  const [r, g, b] = parseCssRgb(bg, [250, 246, 238]);
+  const [tr, tg, tb] = parseCssRgb(fg, [28, 28, 30]);
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  const isLight = lum > 0.52;
+
+  if (isLight) {
+    return {
+      background: bg,
+      foreground: fg,
+      cursor,
+      cursorAccent: bg,
+      selectionBackground: `rgba(${tr}, ${tg}, ${tb}, 0.22)`,
+      black: '#1c1c1e',
+      red: '#b91c1c',
+      green: '#047857',
+      yellow: '#a16207',
+      blue: '#1d4ed8',
+      magenta: '#7e22ce',
+      cyan: '#0e7490',
+      white: fg,
+      brightBlack: dim || '#52525b',
+      brightRed: '#dc2626',
+      brightGreen: '#059669',
+      brightYellow: '#b45309',
+      brightBlue: '#2563eb',
+      brightMagenta: '#9333ea',
+      brightCyan: '#0891b2',
+      brightWhite: fg,
+    };
+  }
+
+  return {
+    background: bg,
+    foreground: fg,
+    cursor,
+    cursorAccent: bg,
+    selectionBackground: `rgba(${tr}, ${tg}, ${tb}, 0.28)`,
+    black: '#111827',
+    red: '#f87171',
+    green: '#34d399',
+    yellow: '#fde047',
+    blue: '#60a5fa',
+    magenta: '#c084fc',
+    cyan: '#22d3ee',
+    white: fg,
+    brightBlack: dim || '#94a3b8',
+    brightRed: '#fca5a5',
+    brightGreen: '#6ee7b7',
+    brightYellow: '#fef08a',
+    brightBlue: '#93c5fd',
+    brightMagenta: '#d8b4fe',
+    brightCyan: '#67e8f9',
+    brightWhite: '#ffffff',
+  };
+}
+
+// Palette-reactive CodeMirror 6 highlight style matching SOL.VIN grayscale.min.css
+const solvinHighlightStyle = HighlightStyle.define([
+  { tag: [tags.keyword, tags.controlKeyword, tags.definitionKeyword], color: 'var(--accent-color)', fontWeight: '700' },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: 'var(--accent-secondary, var(--accent-color))', fontWeight: '700' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: 'var(--accent-secondary, var(--accent-color))', fontWeight: '700' },
+  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--accent-tertiary, var(--accent-secondary, var(--text-color)))' },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom, tags.labelName, tags.operator], color: 'var(--accent-quaternary, var(--link-color, var(--text-color)))' },
+  { tag: [tags.variableName, tags.propertyName], color: 'var(--text-color)' },
+  { tag: tags.comment, color: 'var(--text-dim)', fontStyle: 'italic' },
+  { tag: tags.meta, color: 'var(--text-dim)', fontWeight: '700' },
 ]);
 
-const wavelliteLightHighlight = HighlightStyle.define([
-  { tag: tags.keyword, color: '#047857', fontWeight: '600' },
-  { tag: [tags.controlKeyword, tags.definitionKeyword], color: '#059669', fontWeight: '600' },
-  { tag: [tags.typeName, tags.className, tags.namespace], color: '#0369a1' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: '#1d4ed8' },
-  { tag: [tags.string, tags.special(tags.string)], color: '#b45309' },
-  { tag: tags.regexp, color: '#c2410c' },
-  { tag: [tags.number, tags.bool, tags.null], color: '#7e22ce' },
-  { tag: [tags.atom, tags.labelName], color: '#0e7490' },
-  { tag: tags.variableName, color: '#0f172a' },
-  { tag: tags.propertyName, color: '#0f766e' },
-  { tag: tags.operator, color: '#0f766e' },
-  { tag: tags.comment, color: '#64748b', fontStyle: 'italic' },
-  { tag: tags.meta, color: '#be185d' },
-]);
+function uiSvg(name) {
+  return (window.SOLVIN_UI_ICONS && window.SOLVIN_UI_ICONS[name]) || '';
+}
 
 const crystalLang = StreamLanguage.define(crystal);
 const yamlLang = StreamLanguage.define(yaml);
@@ -194,7 +237,10 @@ const el = {
   selExamples: document.getElementById('sel-examples'),
   btnShare: document.getElementById('btn-share'),
   btnShareLabel: document.getElementById('btn-share-label'),
-  btnTheme: document.getElementById('btn-theme'),
+  btnPaletteCatalog: document.getElementById('btn-palette-catalog'),
+  headerTerminalCmd: document.getElementById('header-terminal-cmd'),
+  btnMaxEditor: document.getElementById('btn-max-editor'),
+  btnMaxOutput: document.getElementById('btn-max-output'),
   statusPill: document.getElementById('status-pill'),
   statusText: document.getElementById('status-text'),
   workspaceSplit: document.getElementById('workspace-split'),
@@ -263,6 +309,7 @@ const el = {
   fileModalInput: document.getElementById('file-modal-input'),
   fileModalError: document.getElementById('file-modal-error'),
   fileModalCancel: document.getElementById('file-modal-cancel'),
+  fileModalCloseX: document.getElementById('file-modal-close-x'),
   fileModalConfirm: document.getElementById('file-modal-confirm'),
 };
 
@@ -313,7 +360,7 @@ function canUseSab() {
 }
 
 function setStatus(kind, text) {
-  el.statusPill.className = `status-pill status-${kind}`;
+  el.statusPill.className = `header-status-badge status-${kind}`;
   el.statusText.textContent = text;
 }
 
@@ -327,8 +374,14 @@ function setBusy(mode) {
 
 function updatePtyModePill() {
   const modeStr = state.ptyRaw ? 'Raw TUI' : 'Cooked';
-  el.ptyModePill.textContent = `${state.ptyCols}×${state.ptyRows} • ${modeStr}`;
+  el.ptyModePill.textContent = `[ ${state.ptyCols}×${state.ptyRows} • ${modeStr} ]`;
   el.ptyModePill.classList.toggle('pty-raw', state.ptyRaw);
+}
+
+function updateHeaderPrompt() {
+  if (!el.headerTerminalCmd) return;
+  const relFlag = state.release ? ' --release' : '';
+  el.headerTerminalCmd.textContent = `crystal run ${state.entry}${relFlag} --target=wasm32-unknown-emscripten`;
 }
 
 function switchOutputPanel(panelName) {
@@ -367,19 +420,12 @@ function saveWorkspaceToLocal() {
   } catch (_) {}
 }
 
-function applyTheme(theme) {
-  state.theme = theme === 'light' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', state.theme);
-  localStorage.setItem(THEME_KEY, state.theme);
-  if (editorView) {
-    editorView.dispatch({
-      effects: themeCompartment.reconfigure(
-        syntaxHighlighting(state.theme === 'light' ? wavelliteLightHighlight : wavelliteDarkHighlight)
-      ),
-    });
-  }
+function syncActivePaletteTheme(colors) {
+  const pe = window.PaletteEngine;
+  const resolved = colors || (pe && pe.currentPalette ? pe.getResolvedColors(pe.currentPalette) : {});
+  state.paletteId = (pe && pe.currentPalette && pe.currentPalette.id) || 'warm_paper';
   if (xterm) {
-    xterm.options.theme = state.theme === 'light' ? XTERM_LIGHT_THEME : XTERM_DARK_THEME;
+    xterm.options.theme = buildXtermThemeFromPalette(resolved);
   }
 }
 
@@ -387,6 +433,8 @@ function applyTheme(theme) {
 // Interactive xterm.js Terminal & Virtual PTY Helpers
 // -----------------------------------------------------------------------------
 function initXterm() {
+  const pe = window.PaletteEngine;
+  const initColors = pe && pe.currentPalette ? pe.getResolvedColors(pe.currentPalette) : {};
   xterm = new Terminal({
     convertEol: true,
     cursorBlink: true,
@@ -395,7 +443,7 @@ function initXterm() {
     lineHeight: 1.35,
     scrollback: 5000,
     allowProposedApi: true,
-    theme: state.theme === 'light' ? XTERM_LIGHT_THEME : XTERM_DARK_THEME,
+    theme: buildXtermThemeFromPalette(initColors),
   });
 
   fitAddon = new FitAddon();
@@ -429,7 +477,7 @@ function initXterm() {
       } catch (_) {}
     }
   });
-  ro.observe(el.panelOutput);
+  ro.observe(el.terminalOutput);
 }
 
 function syncTerminalSizeToSab() {
@@ -504,9 +552,9 @@ function writeTerminal(text, kind = 'stdout') {
   if (!text || !xterm) return;
   state.rawTerminalText += text;
   if (kind === 'stderr') {
-    xterm.write(`\x1b[91m${text}\x1b[0m`);
+    xterm.write(`\x1b[31m${text}\x1b[0m`);
   } else if (kind === 'sys') {
-    xterm.write(`\x1b[38;2;110;231;183m${text}\x1b[0m`);
+    xterm.write(`\x1b[32m${text}\x1b[0m`);
   } else {
     xterm.write(text);
   }
@@ -720,7 +768,7 @@ function renderListeningPorts() {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'net-port-chip';
-    chip.textContent = `🟢 ${info.proto.toUpperCase()} :${info.port}`;
+    chip.innerHTML = `${uiSvg('plug')} <span>[ ${info.proto.toUpperCase()} :${info.port} ]</span>`;
     chip.addEventListener('click', () => {
       el.netHttpPort.value = String(info.port);
       el.netStreamPort.value = String(info.port);
@@ -1119,8 +1167,13 @@ function renderFileTabs() {
     btn.type = 'button';
     btn.role = 'tab';
     btn.className = 'file-tab' + (name === state.activeFile ? ' active' : '');
+    const iconHtml = name === 'shard.yml' ? uiSvg('box-archive') : uiSvg('file');
+    const iconSpan = document.createElement('span');
+    iconSpan.className = 'btn-svg-wrap';
+    iconSpan.innerHTML = iconHtml;
+    btn.appendChild(iconSpan);
     const label = document.createElement('span');
-    label.textContent = name === 'shard.yml' ? '📦 shard.yml' : name;
+    label.textContent = name;
     btn.appendChild(label);
 
     if (name !== state.entry && names.length > 1) {
@@ -1151,6 +1204,7 @@ function renderFileTabs() {
     el.fileTabs.appendChild(btn);
   }
   el.entryIndicator.textContent = `Entry: ${state.entry}`;
+  updateHeaderPrompt();
 }
 
 function selectFileTab(name) {
@@ -1727,12 +1781,12 @@ async function triggerShare() {
   const fullUrl = window.location.href;
   try {
     await navigator.clipboard.writeText(fullUrl);
-    el.btnShareLabel.textContent = 'Copied URL!';
+    el.btnShareLabel.textContent = '[ COPIED URL! ]';
   } catch (_) {
-    el.btnShareLabel.textContent = 'URL Updated!';
+    el.btnShareLabel.textContent = '[ URL UPDATED! ]';
   }
   setTimeout(() => {
-    el.btnShareLabel.textContent = 'Share';
+    el.btnShareLabel.textContent = '[ SHARE ]';
   }, 1800);
 }
 
@@ -1824,6 +1878,7 @@ function initFileModal() {
     el.fileModalInput.focus();
   });
   el.fileModalCancel.addEventListener('click', close);
+  if (el.fileModalCloseX) el.fileModalCloseX.addEventListener('click', close);
   el.fileModalConfirm.addEventListener('click', confirmAdd);
   el.fileModalInput.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') confirmAdd();
@@ -1908,9 +1963,7 @@ async function boot() {
       highlightSelectionMatches(),
       lintGutter(),
       langCompartment.of(langExtensionForFile(state.activeFile)),
-      themeCompartment.of(
-        syntaxHighlighting(state.theme === 'light' ? wavelliteLightHighlight : wavelliteDarkHighlight)
-      ),
+      themeCompartment.of(syntaxHighlighting(solvinHighlightStyle)),
       keymap.of([
         { key: 'Mod-Enter', run: () => { triggerRun(); return true; } },
         { key: 'Shift-Mod-f', run: () => triggerFormat() },
@@ -1970,7 +2023,46 @@ async function boot() {
     format: () => triggerFormat(),
   };
 
-  applyTheme(state.theme);
+  if (window.PaletteEngine) {
+    window.PaletteEngine.initDom();
+  }
+  document.addEventListener('palettechange', (ev) => {
+    syncActivePaletteTheme(ev && ev.detail ? ev.detail.colors : null);
+  });
+  syncActivePaletteTheme();
+
+  if (el.btnPaletteCatalog) {
+    el.btnPaletteCatalog.addEventListener('click', () => {
+      if (window.PaletteEngine) window.PaletteEngine.openPaletteModal();
+    });
+  }
+
+  const refitTerminalSoon = () => {
+    requestAnimationFrame(() => {
+      if (fitAddon && !el.panelOutput.classList.contains('hidden')) {
+        try {
+          fitAddon.fit();
+          syncTerminalSizeToSab();
+        } catch (_) {}
+      }
+    });
+  };
+
+  if (el.btnMaxEditor) {
+    el.btnMaxEditor.addEventListener('click', () => {
+      el.workspaceSplit.classList.remove('max-output');
+      el.workspaceSplit.classList.toggle('max-editor');
+      refitTerminalSoon();
+    });
+  }
+  if (el.btnMaxOutput) {
+    el.btnMaxOutput.addEventListener('click', () => {
+      el.workspaceSplit.classList.remove('max-editor');
+      el.workspaceSplit.classList.toggle('max-output');
+      refitTerminalSoon();
+    });
+  }
+
   renderFileTabs();
   initSplitResizer();
   initFileModal();
@@ -1982,9 +2074,9 @@ async function boot() {
   el.btnStop.addEventListener('click', () => triggerStop());
   el.btnFormat.addEventListener('click', () => triggerFormat());
   el.btnShare.addEventListener('click', () => triggerShare());
-  el.btnTheme.addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
   el.chkRelease.addEventListener('change', () => {
     state.release = el.chkRelease.checked;
+    updateHeaderPrompt();
     saveWorkspaceToLocal();
   });
   el.stdinTextarea.addEventListener('input', () => {
@@ -2011,8 +2103,8 @@ async function boot() {
   el.btnCopyOut.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(readActiveXtermBufferText());
-      el.btnCopyOut.textContent = 'Copied!';
-      setTimeout(() => { el.btnCopyOut.textContent = 'Copy'; }, 1200);
+      el.btnCopyOut.textContent = '[ COPIED! ]';
+      setTimeout(() => { el.btnCopyOut.textContent = '[ COPY ]'; }, 1200);
     } catch (_) {}
   });
 

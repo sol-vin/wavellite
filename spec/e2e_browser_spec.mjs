@@ -250,7 +250,34 @@ async function main() {
     await cdp.screenshot('wavellite_tour_output.png');
     console.log('      Tour example compiled, executed, and rendered inside xterm.js.');
 
-    // 2b. Multi-file project check & screenshot
+    // 2b. Verify SOL.VIN PaletteEngine (100+ palettes, catalog modal, live swap & CSS/xterm sync)
+    console.log('[2b/7] Testing SOL.VIN PaletteEngine catalog modal & live palette swap...');
+    const palInit = await cdp.evaluate(`({
+      count: window.PaletteEngine?.palettes?.length || 0,
+      id: document.documentElement.getAttribute('data-palette'),
+      label: document.getElementById('palette-name-label')?.textContent,
+      cubeLines: document.querySelectorAll('#header-cube-app .cube-edge').length,
+    })`);
+    assert.ok(palInit.count >= 100, `Expected >= 100 SOL.VIN palettes, got ${palInit.count}`);
+    assert.equal(palInit.id, 'warm_paper');
+    assert.equal(palInit.cubeLines, 12, 'Expected 12 wireframe SVG edges in #header-cube-app');
+
+    await cdp.evaluate(`document.getElementById('btn-palette-catalog').click()`);
+    await cdp.waitFor(`document.querySelectorAll('#palette-picker-grid .palette-grid-item-btn').length >= 100`, 10000);
+    await cdp.screenshot('wavellite_palette_catalog.png');
+
+    await cdp.evaluate(`document.querySelector('#palette-picker-grid [data-palette-id="catppuccin_mocha"]').click()`);
+    const palAfter = await cdp.evaluate(`({
+      id: document.documentElement.getAttribute('data-palette'),
+      bgVar: document.documentElement.style.getPropertyValue('--bg-color').trim(),
+      label: document.getElementById('palette-name-label')?.textContent,
+    })`);
+    assert.equal(palAfter.id, 'catppuccin_mocha');
+    assert.equal(palAfter.bgVar.toLowerCase(), '#1e1e2e');
+    assert.match(palAfter.label, /Catppuccin Mocha/);
+    console.log(`      SOL.VIN PaletteEngine OK (${palInit.count} palettes, swapped to ${palAfter.label}).`);
+
+    // 2c. Multi-file project check & screenshot
     await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'multifile'; sel.dispatchEvent(new Event('change')); })()`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
     await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Exit 0' && window.__wavelliteApp.getTerminalText().includes('a × b')`, 60000);

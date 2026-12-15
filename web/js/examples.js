@@ -10,7 +10,7 @@ export const EXAMPLES = [
       'main.cr': `require "colorize"
 Colorize.enabled = true
 
-puts "💎 Welcome to Wavellite!".colorize(:light_green).bold
+puts "◆ Welcome to Wavellite!".colorize(:light_green).bold
 puts "Crystal #{Crystal::VERSION} running 100% client-side in WebAssembly.\\n".colorize(:light_cyan)
 
 record Mineral, name : String, formula : String, hardness : Float64
@@ -120,21 +120,21 @@ class MineralDashboard
 
     String.build do |io|
       io << "\\e[2J\\e[H"
-      io << "\\e[1;38;2;52;211;153m╭──────────────────────────────────────────────────────────────╮\\e[0m\\n"
-      io << "\\e[1;38;2;52;211;153m│\\e[0m  ◆ \\e[1;97mOpal TEA TUI inside Wavellite WebAssembly\\e[0m   #{title_pad}\\e[1;38;2;52;211;153m│\\e[0m\\n"
-      io << "\\e[1;38;2;52;211;153m│\\e[0m\\e[90m#{sub_padded}\\e[0m\\e[1;38;2;52;211;153m│\\e[0m\\n"
-      io << "\\e[1;38;2;52;211;153m╰──────────────────────────────────────────────────────────────╯\\e[0m\\n\\n"
+      io << "\\e[1;32m╭──────────────────────────────────────────────────────────────╮\\e[0m\\n"
+      io << "\\e[1;32m│\\e[0m  ◆ \\e[1mOpal TEA TUI inside Wavellite WebAssembly\\e[0m   #{title_pad}\\e[1;32m│\\e[0m\\n"
+      io << "\\e[1;32m│\\e[0m\\e[90m#{sub_padded}\\e[0m\\e[1;32m│\\e[0m\\n"
+      io << "\\e[1;32m╰──────────────────────────────────────────────────────────────╯\\e[0m\\n\\n"
 
       MINERALS.each_with_index do |m, idx|
         if idx == @selected
-          io << "  \\e[1;38;2;16;185;129m❯ " << m[0].ljust(15) << "\\e[0m \\e[36m" << m[2].ljust(14) << "\\e[0m Mohs " << m[3] << "\\n"
+          io << "  \\e[1;32m❯ " << m[0].ljust(15) << "\\e[0m \\e[36m" << m[2].ljust(14) << "\\e[0m Mohs " << m[3] << "\\n"
         else
-          io << "    \\e[37m" << m[0].ljust(15) << "\\e[0m \\e[90m" << m[2].ljust(14) << " Mohs " << m[3] << "\\e[0m\\n"
+          io << "    " << m[0].ljust(15) << " \\e[90m" << m[2].ljust(14) << " Mohs " << m[3] << "\\e[0m\\n"
         end
       end
 
-      io << "\\n  \\e[1;97mSelected Formula:\\e[0m \\e[38;2;253;224;71m#{cur[1]}\\e[0m\\n"
-      io << "  \\e[1;97mLattice Energy  :\\e[0m \\e[38;2;56;189;248m[#{gauge}] #{@energy}%\\e[0m\\n\\n"
+      io << "\\n  \\e[1mSelected Formula:\\e[0m \\e[33m#{cur[1]}\\e[0m\\n"
+      io << "  \\e[1mLattice Energy  :\\e[0m \\e[34m[#{gauge}] #{@energy}%\\e[0m\\n\\n"
       io << "  \\e[90mControls: [↑/↓ or j/k] Select • [←/→ or -/+] Energy • [Click] Mouse • [q] Quit\\e[0m\\n"
     end
   end
@@ -189,7 +189,7 @@ server = HTTP::Server.new([ws_handler]) do |context|
       <!doctype html>
       <html>
       <body style="font-family:system-ui;background:#0b131b;color:#e2e8f0;padding:20px">
-        <h2 style="color:#34d399;margin-top:0">💎 Crystal HTTP::Server in WebAssembly</h2>
+        <h2 style="color:#34d399;margin-top:0">◆ Crystal HTTP::Server in WebAssembly</h2>
         <p>Served live from inside your browser Worker (Request <b>##{requests}</b> to <code>#{path}</code>).</p>
         <p>Try <code>GET /api/status</code> or open <code>ws://localhost:8080/ws</code> in the <b>Network</b> tab!</p>
       </body>
@@ -199,8 +199,8 @@ server = HTTP::Server.new([ws_handler]) do |context|
 end
 
 address = server.bind_tcp("127.0.0.1", 8080)
-puts "🟢 Listening on http://#{address} (and ws://#{address}/ws)"
-puts "👉 Switch to the 'Network' tab on the right to send HTTP requests or WebSocket frames!"
+puts "[SERVER] Listening on http://#{address} (and ws://#{address}/ws)"
+puts "[HINT] Switch to the 'Network' tab on the right to send HTTP requests or WebSocket frames!"
 server.listen
 `,
     },

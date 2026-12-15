@@ -1,94 +1,152 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Wavellite — Crystal WebAssembly Playground</title>
-  <meta name="description" content="Compile, format, install shards, and run interactive Crystal TUIs & servers 100% client-side in your browser using Crystal + LLVM 24 + LLD on WebAssembly." />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32,4 58,20 50,54 14,54 6,20' fill='%23064e3b' stroke='%2334d399' stroke-width='3'/%3E%3Cline x1='32' y1='32' x2='32' y2='4' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='58' y2='20' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='50' y2='54' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='14' y2='54' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='6' y2='20' stroke='%236ee7b7' stroke-width='2'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23a7f3d0'/%3E%3C/svg%3E" />
+  <title>WAVELLITE // SOL.VIN — In-Browser Crystal WebAssembly Playground</title>
+  <meta name="description" content="Compile, format, install shards, and run interactive Crystal TUIs & servers 100% client-side in your browser using sol-vin/crystal + LLVM 24 + LLD on WebAssembly." />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16x16.png" />
   <script src="./coi-serviceworker.js"></script>
+  <script src="./js/palettes_catalog.js"></script>
+  <script src="./js/palette_engine.js"></script>
+  <script>
+    if (window.PaletteEngine) {
+      window.PaletteEngine.initHead(window.SITE_PALETTES);
+    }
+  </script>
   <link rel="stylesheet" href="./vendor/xterm.css" />
   <link rel="stylesheet" href="./styles/wavellite.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Header & Action Bar -->
-    <header class="topbar">
-      <div class="brand-group">
-        <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 64 64" width="26" height="26">
-            <polygon points="32,4 58,20 50,54 14,54 6,20" fill="#064e3b" stroke="#34d399" stroke-width="3.2" />
-            <line x1="32" y1="32" x2="32" y2="4" stroke="#6ee7b7" stroke-width="2" />
-            <line x1="32" y1="32" x2="58" y2="20" stroke="#6ee7b7" stroke-width="2" />
-            <line x1="32" y1="32" x2="50" y2="54" stroke="#6ee7b7" stroke-width="2" />
-            <line x1="32" y1="32" x2="14" y2="54" stroke="#6ee7b7" stroke-width="2" />
-            <line x1="32" y1="32" x2="6" y2="20" stroke="#6ee7b7" stroke-width="2" />
-            <circle cx="32" cy="32" r="4.5" fill="#d1fae5" />
-          </svg>
+  <div class="terminal-container" id="top">
+    <!-- Canonical SOL.VIN Terminal Header -->
+    <header class="terminal-header">
+      <div class="terminal-header-top">
+        <div class="header-left-container">
+          <div id="header-cube-app" title="Spinning 3D Isometric Cube (Left-click: Fast Spin | Right-click: Center)"></div>
         </div>
-        <div class="brand-titles">
-          <span class="brand-name">Wavellite</span>
-          <span id="compiler-version-label" class="brand-sub">Crystal WebAssembly Playground</span>
+
+        <div class="header-center-brand">
+          <a href="https://sol.vin" class="terminal-logo-link" title="[ SOL.VIN HOME ]" aria-label="[ SOL.VIN HOME ]">
+            <div class="terminal-logo" role="img" aria-label="SOL.VIN Logo"></div>
+          </a>
+          <div class="wavellite-brand-line">
+            <svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M116.7 33.8c4.5-6.1 11.7-9.8 19.3-9.8l240 0c7.6 0 14.8 3.6 19.3 9.8l112 152c6.8 9.2 6.1 21.9-1.5 30.4l-232 256c-4.5 5-11 7.9-17.8 7.9s-13.2-2.9-17.8-7.9l-232-256c-7.7-8.5-8.3-21.2-1.5-30.4l112-152zm38.5 39.8c-3.3 2.5-4.2 7-2.1 10.5L210.5 179.8 63.3 192c-4.1 .3-7.3 3.8-7.3 8s3.2 7.6 7.3 8l192 16c.4 0 .9 0 1.3 0l192-16c4.1-.3 7.3-3.8 7.3-8s-3.2-7.6-7.3-8l-147.2-12.3 57.4-95.6c2.1-3.5 1.2-8.1-2.1-10.5s-7.9-2-10.7 1L256 172.2 165.9 74.6c-2.8-3-7.4-3.4-10.7-1z"/></svg>
+            <span>[ WAVELLITE // CRYSTAL WEBASSEMBLY SANDBOX ]</span>
+          </div>
+        </div>
+
+        <div class="header-right-controls">
+          <div id="header-menu-content" class="header-menu-content">
+            <button
+              id="palette-swap-btn"
+              class="palette-swap-btn"
+              type="button"
+              aria-label="Swap Color Palette"
+              title="Left-click: Next | Right-click: Prev | Left Hold: Palette Selection Menu | Right Hold: Reset Default"
+              data-tooltip="Left-click: Next | Right-click: Prev | Left Hold: Palette Selection Menu | Right Hold: Reset Default"
+            >
+              [ PALETTE: <span id="palette-color-preview" class="palette-color-preview">●</span><span id="palette-name-label">Warm Paper (Default)</span> ]
+            </button>
+
+            <div class="header-download-links">
+              <button type="button" id="btn-palette-catalog" class="export-btn" title="Open Color Palette Catalog">
+                <svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M512 256c0 .9 0 1.8 0 2.7-.4 36.5-33.6 61.3-70.1 61.3L344 320c-26.5 0-48 21.5-48 48 0 3.4 .4 6.7 1 9.9 2.1 10.2 6.5 20 10.8 29.9 6.1 13.8 12.1 27.5 12.1 42 0 31.8-21.6 60.7-53.4 62-3.5 .1-7 .2-10.6 .2-141.4 0-256-114.6-256-256S114.6 0 256 0 512 114.6 512 256zM128 288a32 32 0 1 0 -64 0 32 32 0 1 0 64 0zm0-96a32 32 0 1 0 0-64 32 32 0 1 0 0 64zM288 96a32 32 0 1 0 -64 0 32 32 0 1 0 64 0zm96 96a32 32 0 1 0 0-64 32 32 0 1 0 0 64z"/></svg>
+                <span>[ CATALOG ]</span>
+              </button>
+              <a href="https://github.com/sol-vin/wavellite" target="_blank" rel="noopener" class="export-btn" title="Wavellite GitHub Repository">
+                <svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3 .3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5 .3-6.2 2.3zm44.2-1.7c-2.9 .7-4.9 2.6-4.6 4.9 .3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM252.8 8c-138.7 0-244.8 105.3-244.8 244 0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1 100-33.2 167.8-128.1 167.8-239 0-138.7-112.5-244-251.2-244zM105.2 352.9c-1.3 1-1 3.3 .7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3 .3 2.9 2.3 3.9 1.6 1 3.6 .7 4.3-.7 .7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3 .7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3 .7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg>
+                <span>[ GITHUB ]</span>
+              </a>
+              <a href="https://sol.vin" target="_blank" rel="noopener" class="export-btn" title="Open SOL.VIN Journal">
+                <svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M9.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L146.7 256 9.4 118.6zM224 384l256 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-256 0c-17.7 0-32-14.3-32-32s14.3-32 32-32z"/></svg>
+                <span>[ SOL.VIN ]</span>
+              </a>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="toolbar-actions">
-        <button id="btn-run" class="btn btn-primary" title="Compile and Run (Ctrl+Enter)">
-          <span class="btn-icon" id="btn-run-icon">▶</span>
-          <span id="btn-run-label">Run</span>
-        </button>
-
-        <button id="btn-stop" class="btn btn-danger hidden" title="Stop compilation or execution">
-          <span class="btn-icon">■</span>
-          <span>Stop</span>
-        </button>
-
-        <button id="btn-format" class="btn btn-secondary" title="Format current Crystal file (Ctrl+Shift+F)">
-          <span class="btn-icon">✦</span>
-          <span>Format</span>
-        </button>
-
-        <label class="toggle-chip" title="Enable LLVM -O3 release optimizations">
-          <input type="checkbox" id="chk-release" />
-          <span>--release</span>
-        </label>
-
-        <div class="toolbar-divider"></div>
-
-        <select id="sel-examples" class="select-control" aria-label="Load starter example">
-          <option value="" disabled selected>Examples…</option>
-        </select>
-
-        <button id="btn-share" class="btn btn-secondary" title="Encode project into shareable URL">
-          <span class="btn-icon">🔗</span>
-          <span id="btn-share-label">Share</span>
-        </button>
-
-        <button id="btn-theme" class="btn btn-icon-only" title="Toggle Dark / Light theme" aria-label="Toggle theme">
-          ◐
-        </button>
-      </div>
-
-      <div class="status-cluster">
-        <div id="status-pill" class="status-pill status-booting">
-          <span class="status-dot"></span>
-          <span id="status-text">Initializing WASM…</span>
-        </div>
+      <div class="terminal-subtitle">
+        <span id="header-terminal-cmd" class="terminal-prompt">crystal run main.cr --target=wasm32-unknown-emscripten</span>
+        <span class="header-build-info">
+          <span id="compiler-version-label">Crystal 1.23.0-dev • LLVM 24.0.0 • In-Browser WebAssembly</span>
+          <span id="status-pill" class="header-status-badge status-booting">
+            [ <span class="status-dot"></span><span id="status-text">Initializing WASM…</span> ]
+          </span>
+        </span>
       </div>
     </header>
 
-    <!-- Main Split Workspace -->
+    <!-- Minimalist HTML-Core Compiler Action Bar -->
+    <nav class="nav-bar-container command-bar-container" aria-label="Compiler Controls">
+      <div class="command-toolbar">
+        <div class="command-toolbar-group">
+          <button id="btn-run" class="export-btn export-btn-primary" type="button" title="Compile and Run (Ctrl+Enter)">
+            <span id="btn-run-icon" class="btn-svg-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M91.2 36.9c-12.4-6.8-27.4-6.5-39.6 .7S32 57.9 32 72l0 368c0 14.1 7.5 27.2 19.6 34.4s27.2 7.5 39.6 .7l336-184c12.8-7 20.8-20.5 20.8-35.1s-8-28.1-20.8-35.1l-336-184z"/></svg></span>
+            <span id="btn-run-label">[ RUN ]</span>
+          </button>
+
+          <button id="btn-stop" class="export-btn export-btn-danger hidden" type="button" title="Stop compilation or execution">
+            <span class="btn-svg-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M64 32l320 0c35.3 0 64 28.7 64 64l0 320c0 35.3-28.7 64-64 64L64 480c-35.3 0-64-28.7-64-64L0 96C0 60.7 28.7 32 64 32z"/></svg></span>
+            <span>[ STOP ]</span>
+          </button>
+
+          <button id="btn-format" class="export-btn" type="button" title="Format current Crystal file (Ctrl+Shift+F)">
+            <span class="btn-svg-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M263.4-27L278.2 9.8 315 24.6c3 1.2 5 4.2 5 7.4s-2 6.2-5 7.4L278.2 54.2 263.4 91c-1.2 3-4.2 5-7.4 5s-6.2-2-7.4-5L233.8 54.2 197 39.4c-3-1.2-5-4.2-5-7.4s2-6.2 5-7.4L233.8 9.8 248.6-27c1.2-3 4.2-5 7.4-5s6.2 2 7.4 5zM110.7 41.7l21.5 50.1 50.1 21.5c5.9 2.5 9.7 8.3 9.7 14.7s-3.8 12.2-9.7 14.7l-50.1 21.5-21.5 50.1c-2.5 5.9-8.3 9.7-14.7 9.7s-12.2-3.8-14.7-9.7L59.8 164.2 9.7 142.7C3.8 140.2 0 134.4 0 128s3.8-12.2 9.7-14.7L59.8 91.8 81.3 41.7C83.8 35.8 89.6 32 96 32s12.2 3.8 14.7 9.7zM464 304c6.4 0 12.2 3.8 14.7 9.7l21.5 50.1 50.1 21.5c5.9 2.5 9.7 8.3 9.7 14.7s-3.8 12.2-9.7 14.7l-50.1 21.5-21.5 50.1c-2.5 5.9-8.3 9.7-14.7 9.7s-12.2-3.8-14.7-9.7l-21.5-50.1-50.1-21.5c-5.9-2.5-9.7-8.3-9.7-14.7s3.8-12.2 9.7-14.7l50.1-21.5 21.5-50.1c2.5-5.9 8.3-9.7 14.7-9.7zM460 0c11 0 21.6 4.4 29.5 12.2l42.3 42.3C539.6 62.4 544 73 544 84s-4.4 21.6-12.2 29.5l-88.2 88.2-101.3-101.3 88.2-88.2C438.4 4.4 449 0 460 0zM44.2 398.5L308.4 134.3 409.7 235.6 145.5 499.8C137.6 507.6 127 512 116 512s-21.6-4.4-29.5-12.2L44.2 457.5C36.4 449.6 32 439 32 428s4.4-21.6 12.2-29.5z"/></svg></span>
+            <span>[ FORMAT ]</span>
+          </button>
+
+          <label class="export-btn toggle-chip" title="Enable LLVM -O3 release optimizations">
+            <input type="checkbox" id="chk-release" />
+            <span class="btn-svg-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M338.8-9.9c11.9 8.6 16.3 24.2 10.9 37.8L271.3 224 416 224c13.5 0 25.5 8.4 30.1 21.1s.7 26.9-9.6 35.5l-288 240c-11.3 9.4-27.4 9.9-39.3 1.3s-16.3-24.2-10.9-37.8L176.7 288 32 288c-13.5 0-25.5-8.4-30.1-21.1s-.7-26.9 9.6-35.5l288-240c11.3-9.4 27.4-9.9 39.3-1.3z"/></svg></span>
+            <span>[ --release ]</span>
+          </label>
+        </div>
+
+        <div class="command-toolbar-group">
+          <div class="solvin-select-wrap" title="Load starter Crystal project">
+            <span class="btn-svg-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M360.8 1.2c-17-4.9-34.7 5-39.6 22l-128 448c-4.9 17 5 34.7 22 39.6s34.7-5 39.6-22l128-448c4.9-17-5-34.7-22-39.6zm64.6 136.1c-12.5 12.5-12.5 32.8 0 45.3l73.4 73.4-73.4 73.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l96-96c12.5-12.5 12.5-32.8 0-45.3l-96-96c-12.5-12.5-32.8-12.5-45.3 0zm-274.7 0c-12.5-12.5-32.8-12.5-45.3 0l-96 96c-12.5 12.5-12.5 32.8 0 45.3l96 96c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256 150.6 182.6c12.5-12.5 12.5-32.8 0-45.3z"/></svg></span>
+            <select id="sel-examples" class="select-control" aria-label="Load starter example">
+              <option value="" disabled selected>[ EXAMPLES… ]</option>
+            </select>
+          </div>
+
+          <button id="btn-share" class="export-btn" type="button" title="Encode workspace into shareable #v1= URL">
+            <span class="btn-svg-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M419.5 96c-16.6 0-32.7 4.5-46.8 12.7-15.8-16-34.2-29.4-54.5-39.5 28.2-24 64.1-37.2 101.3-37.2 86.4 0 156.5 70 156.5 156.5 0 41.5-16.5 81.3-45.8 110.6l-71.1 71.1c-29.3 29.3-69.1 45.8-110.6 45.8-86.4 0-156.5-70-156.5-156.5 0-1.5 0-3 .1-4.5 .5-17.7 15.2-31.6 32.9-31.1s31.6 15.2 31.1 32.9c0 .9 0 1.8 0 2.6 0 51.1 41.4 92.5 92.5 92.5 24.5 0 48-9.7 65.4-27.1l71.1-71.1c17.3-17.3 27.1-40.9 27.1-65.4 0-51.1-41.4-92.5-92.5-92.5zM275.2 173.3c-1.9-.8-3.8-1.9-5.5-3.1-12.6-6.5-27-10.2-42.1-10.2-24.5 0-48 9.7-65.4 27.1L91.1 258.2c-17.3 17.3-27.1 40.9-27.1 65.4 0 51.1 41.4 92.5 92.5 92.5 16.5 0 32.6-4.4 46.7-12.6 15.8 16 34.2 29.4 54.6 39.5-28.2 23.9-64 37.2-101.3 37.2-86.4 0-156.5-70-156.5-156.5 0-41.5 16.5-81.3 45.8-110.6l71.1-71.1c29.3-29.3 69.1-45.8 110.6-45.8 86.6 0 156.5 70.6 156.5 156.9 0 1.3 0 2.6 0 3.9-.4 17.7-15.1 31.6-32.8 31.2s-31.6-15.1-31.2-32.8c0-.8 0-1.5 0-2.3 0-33.7-18-63.3-44.8-79.6z"/></svg></span>
+            <span id="btn-share-label">[ SHARE ]</span>
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <!-- Dual Retro Terminal-Window Split Workspace -->
     <main id="workspace-split" class="workspace-split">
-      <!-- Left Pane: Multi-File Crystal & shard.yml Editor -->
-      <section class="pane editor-pane" aria-label="Crystal Editor">
+      <!-- Left Window: Multi-File Crystal & shard.yml Editor -->
+      <section id="editor-window" class="terminal-window pane editor-pane" aria-label="Crystal Editor">
+        <div class="window-header">
+          <h1 class="window-title">
+            <span class="window-header-icon"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M360.8 1.2c-17-4.9-34.7 5-39.6 22l-128 448c-4.9 17 5 34.7 22 39.6s34.7-5 39.6-22l128-448c4.9-17-5-34.7-22-39.6zm64.6 136.1c-12.5 12.5-12.5 32.8 0 45.3l73.4 73.4-73.4 73.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l96-96c12.5-12.5 12.5-32.8 0-45.3l-96-96c-12.5-12.5-32.8-12.5-45.3 0zm-274.7 0c-12.5-12.5-32.8-12.5-45.3 0l-96 96c-12.5 12.5-12.5 32.8 0 45.3l96 96c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L77.3 256 150.6 182.6c12.5-12.5 12.5-32.8 0-45.3z"/></svg></span>EDITOR // Crystal Workspace // Source &amp; Shards
+          </h1>
+          <div class="window-controls">
+            <button type="button" id="btn-max-editor" class="window-btn" title="Toggle Maximize Editor Window" aria-label="Toggle Maximize Editor Window"><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M0 96C0 60.7 28.7 32 64 32l64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0 0 320 64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0c-35.3 0-64-28.7-64-64L0 96z"/></svg></span><span class="window-btn-icon-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M32 32C14.3 32 0 46.3 0 64l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L32 32zM64 352c0-17.7-14.3-32-32-32S0 334.3 0 352l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 32c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM448 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96z"/></svg></span><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M192 96c0-35.3-28.7-64-64-64L64 32C46.3 32 32 46.3 32 64S46.3 96 64 96l64 0 0 320-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0c35.3 0 64-28.7 64-64l0-320z"/></svg></span></button>
+          </div>
+        </div>
+
         <div class="pane-header">
           <div id="file-tabs" class="file-tabs" role="tablist"></div>
           <div class="pane-tools">
-            <button id="btn-shards" class="tab-add-btn shards-toggle-btn" title="Manage Crystal Shards (shard.yml)">
-              <span>📦 Shards</span>
+            <button id="btn-shards" class="export-btn tab-add-btn shards-toggle-btn" type="button" title="Manage Crystal Shards (shard.yml)">
+              <svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M0 64C0 46.3 14.3 32 32 32l448 0c17.7 0 32 14.3 32 32l0 32c0 17.7-14.3 32-32 32L32 128C14.3 128 0 113.7 0 96L0 64zM32 176l448 0 0 240c0 35.3-28.7 64-64 64L96 480c-35.3 0-64-28.7-64-64l0-240zm152 64c-13.3 0-24 10.7-24 24s10.7 24 24 24l144 0c13.3 0 24-10.7 24-24s-10.7-24-24-24l-144 0z"/></svg>
+              <span>[ SHARDS ]</span>
               <span id="shards-badge" class="tab-badge badge-accent hidden">0</span>
             </button>
-            <button id="btn-add-file" class="tab-add-btn" title="Add file to project (+)">+ File</button>
+            <button id="btn-add-file" class="export-btn tab-add-btn" type="button" title="Add file to project (+)">
+              <svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M256 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 160-160 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l160 0 0 160c0 17.7 14.3 32 32 32s32-14.3 32-32l0-160 160 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-160 0 0-160z"/></svg>
+              <span>[ + FILE ]</span>
+            </button>
           </div>
         </div>
 
@@ -96,19 +154,19 @@
         <div id="shards-drawer" class="shards-drawer hidden">
           <div class="shards-drawer-header">
             <div>
-              <strong>Browser Shards Manager</strong>
-              <span class="shards-sub">Resolves GitHub Crystal shards &amp; caches in IndexedDB (mounted at <code>lib/</code>)</span>
+              <strong>[ SHARDS // Browser Dependency Resolver ]</strong>
+              <span class="shards-sub">Fetches GitHub Crystal shards &amp; caches in IndexedDB (mounted at <code>lib/</code>)</span>
             </div>
             <div class="shards-actions">
-              <button id="btn-open-shard-yml" class="mini-btn" title="Open or create shard.yml tab">Edit shard.yml</button>
-              <button id="btn-sync-shards" class="mini-btn mini-btn-accent" title="Resolve and download dependencies from shard.yml">Sync Shards</button>
-              <button id="btn-clear-shards" class="mini-btn" title="Clear cached shards in IndexedDB">Clear Cache</button>
-              <button id="btn-close-shards" class="mini-btn" title="Close Shards panel">✕</button>
+              <button id="btn-open-shard-yml" class="export-btn mini-btn" type="button" title="Open or create shard.yml tab">[ EDIT SHARD.YML ]</button>
+              <button id="btn-sync-shards" class="export-btn mini-btn mini-btn-accent" type="button" title="Resolve and download dependencies from shard.yml">[ SYNC SHARDS ]</button>
+              <button id="btn-clear-shards" class="export-btn mini-btn" type="button" title="Clear cached shards in IndexedDB">[ CLEAR CACHE ]</button>
+              <button id="btn-close-shards" class="export-btn mini-btn" type="button" title="Close Shards panel" aria-label="Close Shards panel"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M55.1 73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L147.2 256 9.9 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192.5 301.3 329.9 438.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.8 256 375.1 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192.5 210.7 55.1 73.4z"/></svg></button>
             </div>
           </div>
 
           <div class="shards-quick-row">
-            <span class="shards-quick-label">Quick add:</span>
+            <span class="shards-quick-label">QUICK ADD:</span>
             <div id="shards-quick-chips" class="shards-quick-chips"></div>
           </div>
 
@@ -124,34 +182,36 @@
         <footer class="pane-footer">
           <span id="cursor-pos">Ln 1, Col 1</span>
           <span id="entry-indicator">Entry: main.cr</span>
-          <span class="shortcut-hint">Ctrl+Enter Run • Ctrl+Shift+F Format</span>
+          <span class="shortcut-hint">[ CTRL+ENTER: RUN | CTRL+SHIFT+F: FORMAT ]</span>
         </footer>
       </section>
 
-      <div id="split-gutter" class="split-gutter" role="separator" aria-orientation="vertical" tabindex="0"></div>
+      <div id="split-gutter" class="split-gutter" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize editor and sandbox windows"></div>
 
-      <!-- Right Pane: Interactive xterm.js Terminal, Network Inspector, Diagnostics, Compiler & Input -->
-      <section class="pane output-pane" aria-label="Interactive Terminal and Network Inspector">
+      <!-- Right Window: Interactive xterm.js Terminal, Network Inspector, Diagnostics, Compiler & Input -->
+      <section id="output-window" class="terminal-window pane output-pane" aria-label="Interactive Terminal and Network Inspector">
+        <div class="window-header">
+          <h1 class="window-title">
+            <span class="window-header-icon"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M9.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L146.7 256 9.4 118.6zM224 384l256 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-256 0c-17.7 0-32-14.3-32-32s14.3-32 32-32z"/></svg></span>SANDBOX // WebAssembly Runtime // PTY &amp; Network
+          </h1>
+          <div class="window-controls">
+            <button type="button" id="btn-max-output" class="window-btn" title="Toggle Maximize Sandbox Window" aria-label="Toggle Maximize Sandbox Window"><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M0 96C0 60.7 28.7 32 64 32l64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0 0 320 64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0c-35.3 0-64-28.7-64-64L0 96z"/></svg></span><span class="window-btn-icon-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M32 32C14.3 32 0 46.3 0 64l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L32 32zM64 352c0-17.7-14.3-32-32-32S0 334.3 0 352l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 32c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM448 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96z"/></svg></span><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M192 96c0-35.3-28.7-64-64-64L64 32C46.3 32 32 46.3 32 64S46.3 96 64 96l64 0 0 320-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0c35.3 0 64-28.7 64-64l0-320z"/></svg></span></button>
+          </div>
+        </div>
+
         <div class="pane-header">
           <div class="panel-tabs" role="tablist">
-            <button class="panel-tab active" data-panel="output" role="tab">Terminal</button>
-            <button class="panel-tab" data-panel="network" role="tab">
-              Network
+            <button class="panel-tab active" data-panel="output" role="tab" type="button">[ TERMINAL ]</button>
+            <button class="panel-tab" data-panel="network" role="tab" type="button">
+              [ NETWORK ]
               <span id="net-badge" class="tab-badge badge-accent hidden">0</span>
             </button>
-            <button class="panel-tab" data-panel="diagnostics" role="tab">
-              Diagnostics
+            <button class="panel-tab" data-panel="diagnostics" role="tab" type="button">
+              [ DIAGNOSTICS ]
               <span id="diag-badge" class="tab-badge hidden">0</span>
             </button>
-            <button class="panel-tab" data-panel="stages" role="tab">Compiler</button>
-            <button class="panel-tab" data-panel="stdin" role="tab">Input / ARGV</button>
-          </div>
-
-          <div class="pane-tools">
-            <span id="pty-mode-pill" class="pty-mode-pill" title="Virtual PTY dimensions and line discipline">80×24 • Cooked</span>
-            <button id="btn-pty-eof" class="mini-btn" title="Send Ctrl+D (EOF) to running terminal">EOF</button>
-            <button id="btn-copy-out" class="mini-btn" title="Copy terminal output to clipboard">Copy</button>
-            <button id="btn-clear-out" class="mini-btn" title="Clear terminal">Clear</button>
+            <button class="panel-tab" data-panel="stages" role="tab" type="button">[ COMPILER ]</button>
+            <button class="panel-tab" data-panel="stdin" role="tab" type="button">[ INPUT / ARGV ]</button>
           </div>
         </div>
 
@@ -168,6 +228,14 @@
 
         <!-- Tab 1: Interactive xterm.js Terminal -->
         <div id="panel-output" class="panel-body panel-terminal-body active">
+          <div class="terminal-toolbar">
+            <span id="pty-mode-pill" class="pty-mode-pill" title="Virtual PTY dimensions and line discipline">[ 80×24 • Cooked ]</span>
+            <div class="pane-tools">
+              <button id="btn-pty-eof" class="export-btn mini-btn" type="button" title="Send Ctrl+D (EOF) to running terminal">[ EOF ]</button>
+              <button id="btn-copy-out" class="export-btn mini-btn" type="button" title="Copy terminal output to clipboard">[ COPY ]</button>
+              <button id="btn-clear-out" class="export-btn mini-btn" type="button" title="Clear terminal">[ CLEAR ]</button>
+            </div>
+          </div>
           <div id="terminal-output" class="xterm-host" aria-label="Interactive Terminal"></div>
         </div>
 
@@ -175,17 +243,17 @@
         <div id="panel-network" class="panel-body hidden">
           <div class="net-panel">
             <div class="net-ports-bar">
-              <span class="net-ports-title">Listening Virtual Ports:</span>
+              <span class="net-ports-title">[ LISTENING VIRTUAL PORTS ]:</span>
               <div id="net-ports-list" class="net-ports-list">
                 <span class="net-empty-ports">None active (start a <code>TCPServer</code>, <code>HTTP::Server</code>, or <code>UDPSocket</code>)</span>
               </div>
             </div>
 
             <div class="net-mode-bar">
-              <button type="button" class="net-mode-btn active" data-net-mode="http">HTTP Client</button>
-              <button type="button" class="net-mode-btn" data-net-mode="ws">WebSocket</button>
-              <button type="button" class="net-mode-btn" data-net-mode="tcp">Raw TCP</button>
-              <button type="button" class="net-mode-btn" data-net-mode="udp">UDP Datagram</button>
+              <button type="button" class="net-mode-btn active" data-net-mode="http">[ HTTP CLIENT ]</button>
+              <button type="button" class="net-mode-btn" data-net-mode="ws">[ WEBSOCKET ]</button>
+              <button type="button" class="net-mode-btn" data-net-mode="tcp">[ RAW TCP ]</button>
+              <button type="button" class="net-mode-btn" data-net-mode="udp">[ UDP DATAGRAM ]</button>
             </div>
 
             <!-- HTTP Sub-panel -->
@@ -199,7 +267,7 @@
                 </select>
                 <input id="net-http-port" type="number" class="modal-input net-port-input" value="8080" min="1" max="65535" title="Virtual TCP Port" />
                 <input id="net-http-path" type="text" class="modal-input net-path-input" value="/" placeholder="/api/status" spellcheck="false" />
-                <button id="btn-net-http-send" class="btn btn-primary">Send</button>
+                <button id="btn-net-http-send" class="export-btn export-btn-primary" type="button">[ SEND ]</button>
               </div>
 
               <textarea id="net-http-body" class="net-body-input" rows="2" placeholder="Optional request body (for POST / PUT)…" spellcheck="false"></textarea>
@@ -207,8 +275,8 @@
               <div class="net-resp-header">
                 <span id="net-http-status" class="exit-badge exit-idle">No response yet</span>
                 <div class="net-resp-tabs">
-                  <button type="button" id="btn-net-tab-raw" class="mini-btn active">Raw / JSON</button>
-                  <button type="button" id="btn-net-tab-preview" class="mini-btn">HTML Preview</button>
+                  <button type="button" id="btn-net-tab-raw" class="export-btn mini-btn active">[ RAW / JSON ]</button>
+                  <button type="button" id="btn-net-tab-preview" class="export-btn mini-btn">[ HTML PREVIEW ]</button>
                 </div>
               </div>
 
@@ -221,13 +289,13 @@
               <div class="net-req-bar">
                 <input id="net-stream-port" type="number" class="modal-input net-port-input" value="8080" min="1" max="65535" title="Target Port" />
                 <input id="net-stream-path" type="text" class="modal-input net-path-input" value="/ws" placeholder="/ws (WebSocket path)" spellcheck="false" />
-                <button id="btn-net-stream-connect" class="btn btn-primary">Connect</button>
-                <button id="btn-net-stream-close" class="btn btn-secondary hidden">Disconnect</button>
+                <button id="btn-net-stream-connect" class="export-btn export-btn-primary" type="button">[ CONNECT ]</button>
+                <button id="btn-net-stream-close" class="export-btn hidden" type="button">[ DISCONNECT ]</button>
               </div>
 
               <div class="net-req-bar">
                 <input id="net-stream-payload" type="text" class="modal-input net-path-input" placeholder="Message or line to send…" spellcheck="false" />
-                <button id="btn-net-stream-send" class="btn btn-secondary">Send Payload</button>
+                <button id="btn-net-stream-send" class="export-btn" type="button">[ SEND PAYLOAD ]</button>
               </div>
 
               <pre id="net-stream-log" class="net-output-pre">Interactive session log…</pre>
@@ -253,9 +321,9 @@
         <!-- Tab 5: Pre-seeded STDIN & CLI ARGV -->
         <div id="panel-stdin" class="panel-body hidden">
           <div class="stdin-wrapper">
-            <label for="argv-input" class="stdin-label">Command-Line Arguments (<code>ARGV</code>):</label>
+            <label for="argv-input" class="stdin-label">[ COMMAND-LINE ARGUMENTS (<code>ARGV</code>) ]:</label>
             <input id="argv-input" type="text" class="modal-input" placeholder="--verbose input.txt" spellcheck="false" />
-            <label for="stdin-textarea" class="stdin-label">Pre-seeded Standard Input (<code>STDIN</code>) fed before live terminal keystrokes:</label>
+            <label for="stdin-textarea" class="stdin-label">[ PRE-SEEDED STANDARD INPUT (<code>STDIN</code>) ]:</label>
             <textarea id="stdin-textarea" class="stdin-textarea" spellcheck="false" placeholder="Optional batch STDIN lines (interactive programs can also read directly from the Terminal tab!)…"></textarea>
           </div>
         </div>
@@ -266,22 +334,85 @@
         </footer>
       </section>
     </main>
+
+    <!-- Canonical SOL.VIN ASCII Footer -->
+    <footer class="terminal-footer">
+      <div class="footer-nav-container">
+        <div class="footer-nav-links">
+          <a href="https://sol.vin" class="nav-link" target="_blank" rel="noopener">[ SOL.VIN ]</a>
+          <a href="https://github.com/sol-vin/wavellite" class="nav-link" target="_blank" rel="noopener">[ WAVELLITE REPO ]</a>
+          <a href="https://github.com/sol-vin/crystal" class="nav-link" target="_blank" rel="noopener">[ SOL-VIN/CRYSTAL ]</a>
+          <a href="https://github.com/sol-vin/opal" class="nav-link" target="_blank" rel="noopener">[ SOL-VIN/OPAL ]</a>
+          <a href="#top" class="nav-link scroll-to-top-btn" title="Back to top">[ ▲ ]</a>
+        </div>
+      </div>
+      <div class="footer-logo-wrapper">
+        <a href="https://sol.vin" class="terminal-logo-link" title="[ SOL.VIN HOME ]" aria-label="[ SOL.VIN HOME ]">
+          <div class="terminal-logo footer-terminal-logo" role="img" aria-label="SOL.VIN Logo"></div>
+        </a>
+      </div>
+      <p>+---------------------------------------------------+</p>
+      <p>&copy; 2026 Ian Rash - Wavellite • Built with Crystal &amp; LLVM 24 WebAssembly</p>
+      <p>+---------------------------------------------------+</p>
+    </footer>
   </div>
 
-  <!-- Modal for Adding / Renaming Project Files -->
-  <div id="file-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-card">
-      <h3 id="file-modal-title" class="modal-title">Add Project File</h3>
-      <p class="modal-desc">Add a <code>.cr</code> source file, <code>shard.yml</code> manifest, or virtual data file (readable via <code>File.read</code>).</p>
-      <input id="file-modal-input" type="text" class="modal-input" placeholder="helper.cr, shard.yml, or data.txt" autocomplete="off" spellcheck="false" />
-      <div id="file-modal-error" class="modal-error hidden"></div>
-      <div class="modal-actions">
-        <button id="file-modal-cancel" class="btn btn-secondary">Cancel</button>
-        <button id="file-modal-confirm" class="btn btn-primary">Create</button>
+  <!-- New File Modal (SOL.VIN Retro Terminal Window) -->
+  <div id="file-modal" class="skill-modal-overlay modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="terminal-window skill-modal-window file-modal-window">
+      <div class="window-header">
+        <h1 id="modal-title" class="window-title">
+          <span class="window-header-icon"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M64 0C28.7 0 0 28.7 0 64L0 448c0 35.3 28.7 64 64 64l256 0c35.3 0 64-28.7 64-64l0-277.5c0-17-6.7-33.3-18.7-45.3L258.7 18.7C246.7 6.7 230.5 0 213.5 0L64 0zM325.5 176L232 176c-13.3 0-24-10.7-24-24L208 58.5 325.5 176z"/></svg></span>FILE // Add Workspace File // Source or Data
+        </h1>
+        <div class="window-controls">
+          <button type="button" id="file-modal-close-x" class="window-btn window-btn-close" title="Close Dialog" aria-label="Close Dialog"><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M0 96C0 60.7 28.7 32 64 32l64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0 0 320 64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0c-35.3 0-64-28.7-64-64L0 96z"/></svg></span><span class="window-btn-icon-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M55.1 73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L147.2 256 9.9 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192.5 301.3 329.9 438.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.8 256 375.1 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192.5 210.7 55.1 73.4z"/></svg></span><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M192 96c0-35.3-28.7-64-64-64L64 32C46.3 32 32 46.3 32 64S46.3 96 64 96l64 0 0 320-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0c35.3 0 64-28.7 64-64l0-320z"/></svg></span></button>
+        </div>
+      </div>
+      <div class="window-body">
+        <p class="modal-desc">Create a Crystal source file (<code>helper.cr</code>, <code>src/math.cr</code>), <code>shard.yml</code>, or a virtual filesystem text file (<code>data.json</code>).</p>
+        <input id="file-modal-input" type="text" class="modal-input" placeholder="helper.cr" autocomplete="off" spellcheck="false" />
+        <div id="file-modal-error" class="modal-error hidden"></div>
+        <div class="modal-actions">
+          <button id="file-modal-cancel" class="export-btn" type="button">[ CANCEL ]</button>
+          <button id="file-modal-confirm" class="export-btn export-btn-primary" type="button">[ CREATE FILE ]</button>
+        </div>
       </div>
     </div>
   </div>
 
+  <!-- Canonical SOL.VIN Palette Picker Modal -->
+  <div id="palette-picker-modal-overlay" class="skill-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="palette-picker-modal-title">
+    <div class="terminal-window skill-modal-window palette-picker-window">
+      <div class="window-header window-header-flex">
+        <h1 id="palette-picker-modal-title" class="window-title palette-modal-title">
+          <span class="window-header-icon" title="Theme Palette Selector"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M512 256c0 .9 0 1.8 0 2.7-.4 36.5-33.6 61.3-70.1 61.3L344 320c-26.5 0-48 21.5-48 48 0 3.4 .4 6.7 1 9.9 2.1 10.2 6.5 20 10.8 29.9 6.1 13.8 12.1 27.5 12.1 42 0 31.8-21.6 60.7-53.4 62-3.5 .1-7 .2-10.6 .2-141.4 0-256-114.6-256-256S114.6 0 256 0 512 114.6 512 256zM128 288a32 32 0 1 0 -64 0 32 32 0 1 0 64 0zm0-96a32 32 0 1 0 0-64 32 32 0 1 0 0 64zM288 96a32 32 0 1 0 -64 0 32 32 0 1 0 64 0zm96 96a32 32 0 1 0 0-64 32 32 0 1 0 0 64z"/></svg></span>THEME // Palette Selector // Color Catalog
+        </h1>
+        <div class="window-controls">
+          <button type="button" id="palette-picker-modal-close" class="window-btn window-btn-close" title="Close Catalog" aria-label="Close Catalog"><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M0 96C0 60.7 28.7 32 64 32l64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0 0 320 64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0c-35.3 0-64-28.7-64-64L0 96z"/></svg></span><span class="window-btn-icon-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M55.1 73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L147.2 256 9.9 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192.5 301.3 329.9 438.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.8 256 375.1 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192.5 210.7 55.1 73.4z"/></svg></span><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M192 96c0-35.3-28.7-64-64-64L64 32C46.3 32 32 46.3 32 64S46.3 96 64 96l64 0 0 320-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0c35.3 0 64-28.7 64-64l0-320z"/></svg></span></button>
+        </div>
+      </div>
+      <div class="window-body palette-modal-body">
+        <div class="palette-modal-top-bar">
+          <p class="palette-modal-text">Select a theme palette from the SOL.VIN catalog below to customize editor, terminal, and window chrome:</p>
+          <button id="palette-picker-random-btn" type="button" class="export-btn export-btn-bold-sm" title="Pick Random Palette">
+            <svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M141.4 2.3C103-8 63.5 14.8 53.3 53.2L2.5 242.7C-7.8 281.1 15 320.6 53.4 330.9l189.5 50.8c38.4 10.3 77.9-12.5 88.2-50.9l50.8-189.5c10.3-38.4-12.5-77.9-50.9-88.2L141.4 2.3zm23 205.7a32 32 0 1 1 55.4-32 32 32 0 1 1 -55.4 32zM79.2 220.3a32 32 0 1 1 32 55.4 32 32 0 1 1 -32-55.4zm185 96.4a32 32 0 1 1 -32-55.4 32 32 0 1 1 32 55.4zm9-208.4a32 32 0 1 1 32 55.4 32 32 0 1 1 -32-55.4zm-121 14.4a32 32 0 1 1 -32-55.4 32 32 0 1 1 32 55.4zM418 192L377.4 343.2c-17.2 64-83 102-147 84.9l-38.3-10.3 0 30.2c0 35.3 28.7 64 64 64l192 0c35.3 0 64-28.7 64-64l0-192c0-35.3-28.7-64-64-64L418 192z"/></svg> [ RANDOM // Palette ]
+          </button>
+        </div>
+        <div id="palette-picker-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Canonical SOL.VIN Duotone Filter & HoldClick Progress Ring -->
+  <svg id="duotone-svg-container" aria-hidden="true">
+    <filter id="palette-duotone-filter" color-interpolation-filters="sRGB">
+      <feColorMatrix id="palette-duotone-matrix" type="matrix" values="0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0 0 0 1 0"/>
+    </filter>
+  </svg>
+  <div id="palette-hold-spinner" class="palette-hold-spinner hold-click-spinner"><svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><circle cx="16" cy="16" r="14" class="spinner-base" /><circle cx="16" cy="16" r="11.0" class="spinner-track" /><circle cx="16" cy="16" r="11.0" class="spinner-progress" /><circle cx="16" cy="16" r="3.5" class="spinner-dot" /></svg></div>
+
+  <script src="./js/hold_click.js"></script>
+  <script src="./js/cube.js"></script>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>
