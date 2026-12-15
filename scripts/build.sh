@@ -84,8 +84,9 @@ fi
 
 if [ ! -f "$WASM_DEPS_CACHE/libyaml.a" ]; then
   echo "[WavelliteBuild] Cross-compiling libyaml 0.2.5 for wasm32-emscripten..."
-  mkdir -p "$BUILD_DIR/deps_src/libyaml"
-  curl -fsSL "https://github.com/yaml/libyaml/releases/download/0.2.5/yaml-0.2.5.tar.gz" | tar -C "$BUILD_DIR/deps_src/libyaml" -xzf - --strip-components=1
+  rm -rf "$BUILD_DIR/deps_src/libyaml" "$BUILD_DIR/deps_src/libyaml-build"
+  mkdir -p "$BUILD_DIR/deps_src"
+  git clone --depth 1 --branch 0.2.5 https://github.com/yaml/libyaml.git "$BUILD_DIR/deps_src/libyaml"
   emcmake cmake -S "$BUILD_DIR/deps_src/libyaml" -B "$BUILD_DIR/deps_src/libyaml-build" \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DCMAKE_BUILD_TYPE=Release \

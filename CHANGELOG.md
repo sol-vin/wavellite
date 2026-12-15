@@ -1,4 +1,19 @@
 # CARBON CHANGELOG
+## [0.1.8] - 2026-12-15
+### ✨ Features & Improvements
+- ✦ initial client-side Crystal WebAssembly playground, toolchain, and CI ([`cfec6c2`](https://github.com/sol-vin/wavellite/commit/cfec6c2))
+- ✦ add xterm.js PTY with Opal TUI support, browser Shards installer, and virtual TCP/UDP/HTTP/WS networking ([`f035214`](https://github.com/sol-vin/wavellite/commit/f035214))
+- ✦ **[UI]** adopt sol.vin minimalist terminal-window layout, 102-palette swapper, and SVG chrome ([`3c86720`](https://github.com/sol-vin/wavellite/commit/3c86720))
+- ✦ add 32 categorized Crystal feature examples, catalog modal, libyaml support, and compiler heap recycling ([`8783615`](https://github.com/sol-vin/wavellite/commit/8783615))
+
+### 🐛 Bug Fixes
+- ✓ **[CI]** ignore emsdk-cache for Carbon audit, fix toolchain-sdk expression, and cache Crystal binary in release ([`53f72ff`](https://github.com/sol-vin/wavellite/commit/53f72ff))
+- ✓ **[CI]** pass CMAKE_POLICY_VERSION_MINIMUM=3.5 for libyaml under CMake 4 ([`a765e07`](https://github.com/sol-vin/wavellite/commit/a765e07))
+
+### 🛠️ Chores & Tooling
+- • **[REPO]** enforce LF line endings via .gitattributes and harden CI Carbon audit ([`0e96468`](https://github.com/sol-vin/wavellite/commit/0e96468))
+
+---
 ## [0.1.7] - 2026-12-15
 ### ✨ Features & Improvements
 - ✦ initial client-side Crystal WebAssembly playground, toolchain, and CI ([`cfec6c2`](https://github.com/sol-vin/wavellite/commit/cfec6c2))
