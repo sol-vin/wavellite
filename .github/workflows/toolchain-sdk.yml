@@ -103,8 +103,6 @@ jobs:
 
           # 1. Boehm GC (nothreads, -fPIC -fwasm-exceptions -DPLATFORM_GETMEM)
           if [ ! -f "$WASM_DEPS/libgc.a" ]; then
-            mkdir -p "$RUNNER_TEMP/bdwgc"
-            curl -fsSL "https://github.com/ivmai/bdwgc/releases/download/${{ steps.manifest.outputs.bdwgc_version }}/gc-${{ steps.manifest.outputs.bdwgc_version | '' }}.tar.gz" 2>/dev/null || true
             git clone --depth 1 --branch "${{ steps.manifest.outputs.bdwgc_version }}" https://github.com/ivmai/bdwgc.git "$RUNNER_TEMP/bdwgc-src"
             emcmake cmake -S "$RUNNER_TEMP/bdwgc-src" -B "$RUNNER_TEMP/bdwgc-build" \
               -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -Denable_threads=OFF \

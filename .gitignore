@@ -2,6 +2,7 @@
 /bin/
 /build/
 /dist/
+/emsdk-cache/
 /lib/
 /node_modules/
 

@@ -1,4 +1,12 @@
 # CARBON CHANGELOG
+## [0.1.3] - 2026-12-15
+### ✨ Features & Improvements
+- ✦ initial client-side Crystal WebAssembly playground, toolchain, and CI ([`cfec6c2`](https://github.com/sol-vin/wavellite/commit/cfec6c2))
+
+### 🛠️ Chores & Tooling
+- • **[REPO]** enforce LF line endings via .gitattributes and harden CI Carbon audit ([`0e96468`](https://github.com/sol-vin/wavellite/commit/0e96468))
+
+---
 ## [0.1.2] - 2026-12-15
 ### ✨ Features & Improvements
 - ✦ initial client-side Crystal WebAssembly playground, toolchain, and CI ([`cfec6c2`](https://github.com/sol-vin/wavellite/commit/cfec6c2))

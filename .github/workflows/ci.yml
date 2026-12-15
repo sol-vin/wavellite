@@ -99,17 +99,35 @@ jobs:
             wavellite-crystal-wasm-${{ runner.os }}-llvm-${{ steps.llvm.outputs.llvm_ver }}-
 
       - name: Build or Restore sol-vin/crystal (wasm32-emscripten)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
           CACHE_DIR="$HOME/.cache/wavellite/crystal-wasm"
           mkdir -p "$CACHE_DIR"
+          CR_ASSET="crystal-wasm-linux-x86_64-${{ steps.meta.outputs.crystal_sha }}.tar.zst"
           NEED_BUILD="true"
           if [ -x "$CACHE_DIR/crystal" ] && [ -d "$CACHE_DIR/src" ] && [ -f "$CACHE_DIR/.commit_sha" ]; then
             if [ "$(cat "$CACHE_DIR/.commit_sha")" = "${{ steps.meta.outputs.crystal_sha }}" ]; then
               if "$CACHE_DIR/crystal" --version 2>/dev/null | grep -q "LLVM: 24"; then
                 NEED_BUILD="false"
                 echo "Restored cached sol-vin/crystal (${{ steps.meta.outputs.crystal_sha }})"
+              fi
+            fi
+          fi
+
+          if [ "$NEED_BUILD" = "true" ]; then
+            if gh release download "${{ steps.meta.outputs.sdk_tag }}" \
+                 --repo "${{ steps.meta.outputs.sdk_repo }}" \
+                 --pattern "$CR_ASSET" \
+                 --dir "$RUNNER_TEMP" --clobber 2>/dev/null; then
+              tar -C "$CACHE_DIR" -I zstd -xf "$RUNNER_TEMP/$CR_ASSET"
+              chmod +x "$CACHE_DIR/crystal"
+              rm -f "$RUNNER_TEMP/$CR_ASSET"
+              if "$CACHE_DIR/crystal" --version 2>/dev/null | grep -q "LLVM: 24"; then
+                NEED_BUILD="false"
+                echo "Restored sol-vin/crystal from GitHub Release asset $CR_ASSET!"
               fi
             fi
           fi
@@ -125,6 +143,14 @@ jobs:
             cp -r "$SRC_TMP/src" "$CACHE_DIR/src"
             echo "${{ steps.meta.outputs.crystal_sha }}" > "$CACHE_DIR/.commit_sha"
             rm -rf "$SRC_TMP"
+
+            if [ "${{ github.ref }}" = "refs/heads/main" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
+              tar -C "$CACHE_DIR" -I 'zstd -9 -T0' -cf "$RUNNER_TEMP/$CR_ASSET" crystal src .commit_sha
+              if gh release view "${{ steps.meta.outputs.sdk_tag }}" >/dev/null 2>&1; then
+                gh release upload "${{ steps.meta.outputs.sdk_tag }}" "$RUNNER_TEMP/$CR_ASSET" --clobber || true
+              fi
+              rm -f "$RUNNER_TEMP/$CR_ASSET"
+            fi
           fi
 
           "$CACHE_DIR/crystal" --version
