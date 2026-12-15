@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wavellite — Crystal WebAssembly Playground</title>
+  <meta name="description" content="Compile, format, and execute Crystal projects 100% client-side in your browser using Crystal + LLVM 24 + LLD on WebAssembly." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32,4 58,20 50,54 14,54 6,20' fill='%23064e3b' stroke='%2334d399' stroke-width='3'/%3E%3Cline x1='32' y1='32' x2='32' y2='4' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='58' y2='20' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='50' y2='54' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='14' y2='54' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='6' y2='20' stroke='%236ee7b7' stroke-width='2'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23a7f3d0'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles/wavellite.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & Action Bar -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="26" height="26">
+            <polygon points="32,4 58,20 50,54 14,54 6,20" fill="#064e3b" stroke="#34d399" stroke-width="3.2" />
+            <line x1="32" y1="32" x2="32" y2="4" stroke="#6ee7b7" stroke-width="2" />
+            <line x1="32" y1="32" x2="58" y2="20" stroke="#6ee7b7" stroke-width="2" />
+            <line x1="32" y1="32" x2="50" y2="54" stroke="#6ee7b7" stroke-width="2" />
+            <line x1="32" y1="32" x2="14" y2="54" stroke="#6ee7b7" stroke-width="2" />
+            <line x1="32" y1="32" x2="6" y2="20" stroke="#6ee7b7" stroke-width="2" />
+            <circle cx="32" cy="32" r="4.5" fill="#d1fae5" />
+          </svg>
+        </div>
+        <div class="brand-titles">
+          <span class="brand-name">Wavellite</span>
+          <span id="compiler-version-label" class="brand-sub">Crystal WebAssembly Playground</span>
+        </div>
+      </div>
+
+      <div class="toolbar-actions">
+        <button id="btn-run" class="btn btn-primary" title="Compile and Run (Ctrl+Enter)">
+          <span class="btn-icon" id="btn-run-icon">▶</span>
+          <span id="btn-run-label">Run</span>
+        </button>
+
+        <button id="btn-stop" class="btn btn-danger hidden" title="Stop compilation or execution">
+          <span class="btn-icon">■</span>
+          <span>Stop</span>
+        </button>
+
+        <button id="btn-format" class="btn btn-secondary" title="Format current Crystal file (Ctrl+Shift+F)">
+          <span class="btn-icon">✦</span>
+          <span>Format</span>
+        </button>
+
+        <label class="toggle-chip" title="Enable LLVM -O3 release optimizations">
+          <input type="checkbox" id="chk-release" />
+          <span>--release</span>
+        </label>
+
+        <div class="toolbar-divider"></div>
+
+        <select id="sel-examples" class="select-control" aria-label="Load starter example">
+          <option value="" disabled selected>Examples…</option>
+        </select>
+
+        <button id="btn-share" class="btn btn-secondary" title="Encode project into shareable URL">
+          <span class="btn-icon">🔗</span>
+          <span id="btn-share-label">Share</span>
+        </button>
+
+        <button id="btn-theme" class="btn btn-icon-only" title="Toggle Dark / Light theme" aria-label="Toggle theme">
+          ◐
+        </button>
+      </div>
+
+      <div class="status-cluster">
+        <div id="status-pill" class="status-pill status-booting">
+          <span class="status-dot"></span>
+          <span id="status-text">Initializing WASM…</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <main id="workspace-split" class="workspace-split">
+      <!-- Left Pane: Multi-File Crystal Editor -->
+      <section class="pane editor-pane" aria-label="Crystal Editor">
+        <div class="pane-header">
+          <div id="file-tabs" class="file-tabs" role="tablist"></div>
+          <div class="pane-tools">
+            <button id="btn-add-file" class="tab-add-btn" title="Add file to project (+)">+ File</button>
+          </div>
+        </div>
+
+        <div id="editor-mount" class="editor-mount"></div>
+
+        <footer class="pane-footer">
+          <span id="cursor-pos">Ln 1, Col 1</span>
+          <span id="entry-indicator">Entry: main.cr</span>
+          <span class="shortcut-hint">Ctrl+Enter Run • Ctrl+Shift+F Format</span>
+        </footer>
+      </section>
+
+      <div id="split-gutter" class="split-gutter" role="separator" aria-orientation="vertical" tabindex="0"></div>
+
+      <!-- Right Pane: Output, Diagnostics, Stages & STDIN -->
+      <section class="pane output-pane" aria-label="Execution Output and Compiler Telemetry">
+        <div class="pane-header">
+          <div class="panel-tabs" role="tablist">
+            <button class="panel-tab active" data-panel="output" role="tab">Output</button>
+            <button class="panel-tab" data-panel="diagnostics" role="tab">
+              Diagnostics
+              <span id="diag-badge" class="tab-badge hidden">0</span>
+            </button>
+            <button class="panel-tab" data-panel="stages" role="tab">Compiler</button>
+            <button class="panel-tab" data-panel="stdin" role="tab">STDIN</button>
+          </div>
+
+          <div class="pane-tools">
+            <button id="btn-copy-out" class="mini-btn" title="Copy output to clipboard">Copy</button>
+            <button id="btn-clear-out" class="mini-btn" title="Clear output">Clear</button>
+          </div>
+        </div>
+
+        <!-- Live Compilation Progress Strip -->
+        <div id="progress-strip" class="progress-strip hidden">
+          <div class="progress-info">
+            <span id="progress-stage-label">Compiling…</span>
+            <span id="progress-heap-label">0 MB WASM</span>
+          </div>
+          <div class="progress-track">
+            <div id="progress-bar-fill" class="progress-bar-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Tab 1: Terminal Output -->
+        <div id="panel-output" class="panel-body active">
+          <pre id="terminal-output" class="terminal-output"><span class="terminal-placeholder">Press Run (Ctrl+Enter) to compile and execute Crystal directly in WebAssembly.</span></pre>
+        </div>
+
+        <!-- Tab 2: Structured Compiler Diagnostics -->
+        <div id="panel-diagnostics" class="panel-body hidden">
+          <div id="diagnostics-list" class="diagnostics-list">
+            <div class="empty-state">No compiler errors or warnings.</div>
+          </div>
+        </div>
+
+        <!-- Tab 3: 14-Stage Compiler Telemetry -->
+        <div id="panel-stages" class="panel-body hidden">
+          <div id="stages-summary" class="stages-summary">
+            In-browser toolchain idle. Runs <code>Crystal::Compiler</code> + LLVM 24 + <code>lld::wasm::link</code> with zero server calls.
+          </div>
+          <div id="stages-list" class="stages-list"></div>
+        </div>
+
+        <!-- Tab 4: Standard Input Buffer -->
+        <div id="panel-stdin" class="panel-body hidden">
+          <div class="stdin-wrapper">
+            <label for="stdin-textarea" class="stdin-label">Standard Input (<code>STDIN</code>) fed to your Crystal program on Run:</label>
+            <textarea id="stdin-textarea" class="stdin-textarea" spellcheck="false" placeholder="Type lines for gets / STDIN.each_line here…"></textarea>
+          </div>
+        </div>
+
+        <footer class="pane-footer output-footer">
+          <span id="run-exit-badge" class="exit-badge exit-idle">Idle</span>
+          <span id="run-metrics-label">Zero external calls • 100% WebAssembly</span>
+        </footer>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal for Adding / Renaming Project Files -->
+  <div id="file-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3 id="file-modal-title" class="modal-title">Add Project File</h3>
+      <p class="modal-desc">Add a <code>.cr</code> source file (importable via <code>require "./name"</code>) or a virtual data file (readable via <code>File.read</code>).</p>
+      <input id="file-modal-input" type="text" class="modal-input" placeholder="helper.cr or data.txt" autocomplete="off" spellcheck="false" />
+      <div id="file-modal-error" class="modal-error hidden"></div>
+      <div class="modal-actions">
+        <button id="file-modal-cancel" class="btn btn-secondary">Cancel</button>
+        <button id="file-modal-confirm" class="btn btn-primary">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

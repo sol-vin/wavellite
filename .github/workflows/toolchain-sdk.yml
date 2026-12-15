@@ -1,0 +1,218 @@
+name: Build & Publish LLVM 24 Emscripten SDK
+
+on:
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: "Force rebuild and overwrite toolchain-sdk release asset"
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches: [ main ]
+    paths:
+      - "crystal-toolchain.yml"
+      - ".github/workflows/toolchain-sdk.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: toolchain-sdk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-sdk:
+    name: Build Emscripten LLVM 24 + WASM Runtime SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Read Toolchain Manifest (crystal-toolchain.yml)
+        id: manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          EMSDK_VER=$(awk -F'"' '/emsdk_version:/ {print $2; exit}' crystal-toolchain.yml)
+          BDWGC_VER=$(awk -F'"' '/bdwgc_version:/ {print $2; exit}' crystal-toolchain.yml)
+          PCRE2_VER=$(awk -F'"' '/pcre2_version:/ {print $2; exit}' crystal-toolchain.yml)
+          SDK_TAG=$(awk -F'"' '/sdk_release_tag:/ {print $2; exit}' crystal-toolchain.yml)
+          SDK_ASSET=$(awk -F'"' '/sdk_asset_name:/ {print $2; exit}' crystal-toolchain.yml)
+          echo "emsdk_version=${EMSDK_VER}" >> "$GITHUB_OUTPUT"
+          echo "bdwgc_version=${BDWGC_VER}" >> "$GITHUB_OUTPUT"
+          echo "pcre2_version=${PCRE2_VER}" >> "$GITHUB_OUTPUT"
+          echo "sdk_tag=${SDK_TAG}" >> "$GITHUB_OUTPUT"
+          echo "sdk_asset=${SDK_ASSET}" >> "$GITHUB_OUTPUT"
+
+      - name: Check Existing GitHub Release SDK Asset
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.force_rebuild }}" = "true" ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if gh release view "${{ steps.manifest.outputs.sdk_tag }}" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "${{ steps.manifest.outputs.sdk_asset }}"; then
+            echo "Existing SDK asset ${{ steps.manifest.outputs.sdk_asset }} found on release ${{ steps.manifest.outputs.sdk_tag }}."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Build Dependencies
+        if: steps.check.outputs.exists != 'true'
+        shell: bash
+        run: |
+          sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|http://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
+          sudo apt-get update -qq
+          sudo apt-get install -qy build-essential cmake ninja-build zstd python3 curl git
+
+      - name: Setup & Cache Emscripten SDK
+        if: steps.check.outputs.exists != 'true'
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ steps.manifest.outputs.emsdk_version }}
+          actions-cache-folder: emsdk-cache
+
+      - name: Cache Emscripten LLVM 24 Build Directory
+        if: steps.check.outputs.exists != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/wavellite/llvm-24-emscripten
+            ~/.cache/wavellite/wasm-deps
+          key: wavellite-llvm24-emsdk-${{ runner.os }}-${{ steps.manifest.outputs.emsdk_version }}-v1
+          restore-keys: |
+            wavellite-llvm24-emsdk-${{ runner.os }}-
+
+      - name: Cross-Compile LLVM 24 (WebAssembly + lldWasm) & WASM Runtime Archives
+        if: steps.check.outputs.exists != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          LLVM_SRC="$RUNNER_TEMP/llvm-24-src"
+          LLVM_BUILD="$HOME/.cache/wavellite/llvm-24-emscripten"
+          WASM_DEPS="$HOME/.cache/wavellite/wasm-deps/nothreads"
+          JOBS="$(nproc)"
+          mkdir -p "$LLVM_BUILD" "$WASM_DEPS"
+
+          # 1. Boehm GC (nothreads, -fPIC -fwasm-exceptions -DPLATFORM_GETMEM)
+          if [ ! -f "$WASM_DEPS/libgc.a" ]; then
+            mkdir -p "$RUNNER_TEMP/bdwgc"
+            curl -fsSL "https://github.com/ivmai/bdwgc/releases/download/${{ steps.manifest.outputs.bdwgc_version }}/gc-${{ steps.manifest.outputs.bdwgc_version | '' }}.tar.gz" 2>/dev/null || true
+            git clone --depth 1 --branch "${{ steps.manifest.outputs.bdwgc_version }}" https://github.com/ivmai/bdwgc.git "$RUNNER_TEMP/bdwgc-src"
+            emcmake cmake -S "$RUNNER_TEMP/bdwgc-src" -B "$RUNNER_TEMP/bdwgc-build" \
+              -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -Denable_threads=OFF \
+              -Denable_emscripten_asyncify=OFF -Denable_mmap=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+              -DCMAKE_C_FLAGS="-fPIC -fwasm-exceptions -DPLATFORM_GETMEM -DNO_CLOCK"
+            cmake --build "$RUNNER_TEMP/bdwgc-build" --target gc -j "$JOBS"
+            cp "$RUNNER_TEMP/bdwgc-build/libgc.a" "$WASM_DEPS/libgc.a"
+          fi
+
+          # 2. PCRE2-8 (nothreads, -fPIC -fwasm-exceptions)
+          if [ ! -f "$WASM_DEPS/libpcre2-8.a" ]; then
+            git clone --depth 1 --branch "${{ steps.manifest.outputs.pcre2_version }}" https://github.com/PCRE2Project/pcre2.git "$RUNNER_TEMP/pcre2-src"
+            emcmake cmake -S "$RUNNER_TEMP/pcre2-src" -B "$RUNNER_TEMP/pcre2-build" \
+              -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DPCRE2_BUILD_PCRE2_8=ON \
+              -DPCRE2_BUILD_PCRE2_16=OFF -DPCRE2_BUILD_PCRE2_32=OFF -DPCRE2_BUILD_PCRE2GREP=OFF \
+              -DPCRE2_BUILD_TESTS=OFF -DPCRE2_SUPPORT_JIT=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+              -DCMAKE_C_FLAGS="-fPIC -fwasm-exceptions"
+            cmake --build "$RUNNER_TEMP/pcre2-build" --target pcre2-8-static -j "$JOBS"
+            find "$RUNNER_TEMP/pcre2-build" -name "libpcre2-8.a" -exec cp {} "$WASM_DEPS/libpcre2-8.a" \;
+          fi
+
+          # 3. PIC zlib via embuilder
+          embuilder build zlib --pic
+          EM_CACHE_DIR="$(em-config CACHE)"
+          cp "$EM_CACHE_DIR/sysroot/lib/wasm32-emscripten/pic/libz.a" "$WASM_DEPS/libz.a"
+
+          # 4. Sparse-clone LLVM 24 & build Emscripten static archives
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/llvm/llvm-project.git "$LLVM_SRC"
+          git -C "$LLVM_SRC" sparse-checkout set cmake libc libunwind lld llvm third-party
+
+          if [ ! -f "$LLVM_BUILD/lib/libLLVMCore.a" ] || [ ! -f "$LLVM_BUILD/lib/liblldWasm.a" ]; then
+            cmake -G Ninja -S "$LLVM_SRC/llvm" -B "$LLVM_SRC/host-build" \
+              -DCMAKE_BUILD_TYPE=Release -DLLVM_TARGETS_TO_BUILD=WebAssembly \
+              -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF
+            cmake --build "$LLVM_SRC/host-build" --config Release --target llvm-tblgen llvm-min-tblgen -j "$JOBS"
+
+            emcmake cmake -G Ninja -S "$LLVM_SRC/llvm" -B "$LLVM_BUILD" \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DLLVM_ENABLE_PROJECTS=lld \
+              -DLLVM_TARGETS_TO_BUILD=WebAssembly \
+              -DLLVM_DEFAULT_TARGET_TRIPLE=wasm32-unknown-emscripten \
+              -DLLVM_HOST_TRIPLE=wasm32-unknown-emscripten \
+              -DLLVM_NATIVE_TOOL_DIR="$LLVM_SRC/host-build/bin" \
+              -DLLVM_TABLEGEN="$LLVM_SRC/host-build/bin/llvm-tblgen" \
+              -DLLVM_ENABLE_THREADS=OFF \
+              -DLLVM_BUILD_TOOLS=OFF \
+              -DLLD_BUILD_TOOLS=OFF \
+              -DLLVM_ENABLE_BACKTRACES=OFF \
+              -DLLVM_ENABLE_TERMINFO=OFF \
+              -DLLVM_ENABLE_ZSTD=OFF \
+              -DLLVM_ENABLE_ZLIB=OFF \
+              -DLLVM_ENABLE_LIBXML2=OFF \
+              -DLLVM_ENABLE_EH=OFF \
+              -DLLVM_ENABLE_RTTI=OFF \
+              -DLLVM_INCLUDE_BENCHMARKS=OFF \
+              -DLLVM_INCLUDE_EXAMPLES=OFF \
+              -DLLVM_INCLUDE_TESTS=OFF \
+              -DLLVM_INCLUDE_DOCS=OFF \
+              -DLLVM_INCLUDE_UTILS=OFF \
+              -DLLVM_BUILD_UTILS=OFF \
+              -DCMAKE_C_FLAGS="-Os -ffunction-sections -fdata-sections" \
+              -DCMAKE_CXX_FLAGS="-Os -fno-rtti -ffunction-sections -fdata-sections"
+
+            cmake --build "$LLVM_BUILD" --config Release \
+              --target lldWasm lldCommon LLVMPasses LLVMOptDriver LLVMWebAssemblyCodeGen LLVMWebAssemblyAsmParser LLVMWebAssemblyDesc LLVMWebAssemblyDisassembler LLVMWebAssemblyInfo \
+              -j "$JOBS"
+          fi
+
+          # 5. Stage portable SDK archive (only needed static archives + headers + wasm-deps)
+          STAGE="$RUNNER_TEMP/sdk-stage"
+          mkdir -p "$STAGE/llvm-24-emscripten/lib" \
+                   "$STAGE/llvm-24-emscripten/include" \
+                   "$STAGE/llvm-24-emscripten/tools/lld/include" \
+                   "$STAGE/llvm-24-emscripten/sdk_headers/llvm" \
+                   "$STAGE/llvm-24-emscripten/sdk_headers/lld" \
+                   "$STAGE/wasm-deps/nothreads"
+
+          find "$LLVM_BUILD/lib" -maxdepth 1 \( -name 'libLLVM*.a' -o -name 'liblld*.a' \) \
+            ! -name '*Windows*' ! -name '*LibDriver*' ! -name '*Dlltool*' \
+            ! -name '*lldCOFF*' ! -name '*lldELF*' ! -name '*lldMachO*' ! -name '*lldMinGW*' \
+            ! -name '*Exegesis*' ! -name '*ExecutionEngine*' ! -name '*Interpreter*' ! -name '*MCJIT*' ! -name '*Orc*' ! -name '*JITLink*' ! -name '*XRay*' \
+            -exec cp {} "$STAGE/llvm-24-emscripten/lib/" \;
+
+          cp -r "$LLVM_BUILD/include/." "$STAGE/llvm-24-emscripten/include/"
+          if [ -d "$LLVM_BUILD/tools/lld/include" ]; then
+            cp -r "$LLVM_BUILD/tools/lld/include/." "$STAGE/llvm-24-emscripten/tools/lld/include/"
+          fi
+          cp -r "$LLVM_SRC/llvm/include" "$STAGE/llvm-24-emscripten/sdk_headers/llvm/include"
+          cp -r "$LLVM_SRC/lld/include" "$STAGE/llvm-24-emscripten/sdk_headers/lld/include"
+          cp -r "$WASM_DEPS/." "$STAGE/wasm-deps/nothreads/"
+
+          tar -C "$STAGE" -I 'zstd -19 -T0' -cf "$RUNNER_TEMP/${{ steps.manifest.outputs.sdk_asset }}" llvm-24-emscripten wasm-deps
+          ls -lh "$RUNNER_TEMP/${{ steps.manifest.outputs.sdk_asset }}"
+
+      - name: Publish Toolchain SDK Asset to GitHub Release
+        if: steps.check.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.manifest.outputs.sdk_tag }}"
+          ASSET="$RUNNER_TEMP/${{ steps.manifest.outputs.sdk_asset }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$ASSET" \
+              --title "Wavellite Emscripten LLVM 24 WebAssembly Toolchain SDK" \
+              --notes "Prebuilt Emscripten ${{ steps.manifest.outputs.emsdk_version }} LLVM 24 WebAssembly + lldWasm static archives and runtime libraries (libgc.a, libpcre2-8.a, libz.a) for fast Wavellite CI builds." \
+              --prerelease
+          else
+            gh release upload "$TAG" "$ASSET" --clobber
+          fi

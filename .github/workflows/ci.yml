@@ -1,0 +1,265 @@
+name: CI & GitHub Pages Deployment
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: wavellite-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build-and-verify:
+    name: Build WASM Site, Run V8 & Browser Specs
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve Toolchain Manifest & Remote Crystal Commit SHA
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          CR_REPO=$(awk -F'"' '/repo:/ {print $2; exit}' crystal-toolchain.yml)
+          CR_REF=$(awk -F'"' '/ref:/ {print $2; exit}' crystal-toolchain.yml)
+          BOOT_CR=$(awk -F'"' '/bootstrap_version:/ {print $2; exit}' crystal-toolchain.yml)
+          EMSDK_VER=$(awk -F'"' '/emsdk_version:/ {print $2; exit}' crystal-toolchain.yml)
+          BDWGC_VER=$(awk -F'"' '/bdwgc_version:/ {print $2; exit}' crystal-toolchain.yml)
+          PCRE2_VER=$(awk -F'"' '/pcre2_version:/ {print $2; exit}' crystal-toolchain.yml)
+          SDK_REPO=$(awk -F'"' '/sdk_release_repo:/ {print $2; exit}' crystal-toolchain.yml)
+          SDK_TAG=$(awk -F'"' '/sdk_release_tag:/ {print $2; exit}' crystal-toolchain.yml)
+          SDK_ASSET=$(awk -F'"' '/sdk_asset_name:/ {print $2; exit}' crystal-toolchain.yml)
+
+          CR_SHA=$(git ls-remote "https://github.com/${CR_REPO}.git" "refs/heads/${CR_REF}" | awk '{print $1}' | head -n 1)
+          [ -z "$CR_SHA" ] && CR_SHA=$(git ls-remote "https://github.com/${CR_REPO}.git" "${CR_REF}" | awk '{print $1}' | head -n 1)
+
+          echo "crystal_repo=${CR_REPO}" >> "$GITHUB_OUTPUT"
+          echo "crystal_ref=${CR_REF}" >> "$GITHUB_OUTPUT"
+          echo "crystal_sha=${CR_SHA}" >> "$GITHUB_OUTPUT"
+          echo "bootstrap_version=${BOOT_CR}" >> "$GITHUB_OUTPUT"
+          echo "emsdk_version=${EMSDK_VER}" >> "$GITHUB_OUTPUT"
+          echo "bdwgc_version=${BDWGC_VER}" >> "$GITHUB_OUTPUT"
+          echo "pcre2_version=${PCRE2_VER}" >> "$GITHUB_OUTPUT"
+          echo "sdk_repo=${SDK_REPO}" >> "$GITHUB_OUTPUT"
+          echo "sdk_tag=${SDK_TAG}" >> "$GITHUB_OUTPUT"
+          echo "sdk_asset=${SDK_ASSET}" >> "$GITHUB_OUTPUT"
+          echo "Resolved ${CR_REPO}@${CR_REF} (${CR_SHA}), Emscripten ${EMSDK_VER}"
+
+      - name: Install Host LLVM 24 & System Build Dependencies
+        id: llvm
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|http://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
+          CODENAME=$(lsb_release -cs 2>/dev/null || echo "noble")
+          if ! command -v llvm-config-24 >/dev/null 2>&1; then
+            curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+            echo "deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] http://apt.llvm.org/${CODENAME}/ llvm-toolchain-${CODENAME} main" | sudo tee /etc/apt/sources.list.d/llvm-24.list >/dev/null
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -qy llvm-24-dev libgc-dev libpcre2-dev libevent-dev libssl-dev libxml2-dev libyaml-dev zlib1g-dev build-essential cmake ninja-build zstd zip unzip
+          LLVM_VER=$(llvm-config-24 --version | tr -d '\r\n[:space:]')
+          echo "llvm_ver=${LLVM_VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Bootstrap Crystal Compiler
+        uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: ${{ steps.meta.outputs.bootstrap_version }}
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup & Cache Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ steps.meta.outputs.emsdk_version }}
+          actions-cache-folder: emsdk-cache
+
+      - name: Cache WASM-Capable Crystal Cross-Compiler (sol-vin/crystal)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wavellite/crystal-wasm
+          key: wavellite-crystal-wasm-${{ runner.os }}-llvm-${{ steps.llvm.outputs.llvm_ver }}-${{ steps.meta.outputs.crystal_sha }}
+          restore-keys: |
+            wavellite-crystal-wasm-${{ runner.os }}-llvm-${{ steps.llvm.outputs.llvm_ver }}-
+
+      - name: Build or Restore sol-vin/crystal (wasm32-emscripten)
+        shell: bash
+        run: |
+          set -euo pipefail
+          CACHE_DIR="$HOME/.cache/wavellite/crystal-wasm"
+          mkdir -p "$CACHE_DIR"
+          NEED_BUILD="true"
+          if [ -x "$CACHE_DIR/crystal" ] && [ -d "$CACHE_DIR/src" ] && [ -f "$CACHE_DIR/.commit_sha" ]; then
+            if [ "$(cat "$CACHE_DIR/.commit_sha")" = "${{ steps.meta.outputs.crystal_sha }}" ]; then
+              if "$CACHE_DIR/crystal" --version 2>/dev/null | grep -q "LLVM: 24"; then
+                NEED_BUILD="false"
+                echo "Restored cached sol-vin/crystal (${{ steps.meta.outputs.crystal_sha }})"
+              fi
+            fi
+          fi
+
+          if [ "$NEED_BUILD" = "true" ]; then
+            SRC_TMP="$RUNNER_TEMP/crystal-src"
+            rm -rf "$SRC_TMP"
+            git clone --depth 1 --branch "${{ steps.meta.outputs.crystal_ref }}" "https://github.com/${{ steps.meta.outputs.crystal_repo }}.git" "$SRC_TMP"
+            make -C "$SRC_TMP" crystal release=1 LLVM_CONFIG=llvm-config-24 -j"$(nproc)"
+            rm -rf "$CACHE_DIR/src" "$CACHE_DIR/crystal"
+            cp "$SRC_TMP/.build/crystal" "$CACHE_DIR/crystal"
+            chmod +x "$CACHE_DIR/crystal"
+            cp -r "$SRC_TMP/src" "$CACHE_DIR/src"
+            echo "${{ steps.meta.outputs.crystal_sha }}" > "$CACHE_DIR/.commit_sha"
+            rm -rf "$SRC_TMP"
+          fi
+
+          "$CACHE_DIR/crystal" --version
+          echo "CRYSTAL_WASM_BIN=$CACHE_DIR/crystal" >> "$GITHUB_ENV"
+          echo "CRYSTAL_WASM_PATH=$CACHE_DIR/src" >> "$GITHUB_ENV"
+
+      - name: Cache Emscripten LLVM 24 & WASM Runtime Libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/wavellite/llvm-24-emscripten
+            ~/.cache/wavellite/wasm-deps
+          key: wavellite-llvm24-emsdk-${{ runner.os }}-${{ steps.meta.outputs.emsdk_version }}-v1
+          restore-keys: |
+            wavellite-llvm24-emsdk-${{ runner.os }}-
+
+      - name: Restore Prebuilt Toolchain SDK Release (Fast Path)
+        id: sdk_dl
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          LLVM_CACHE="$HOME/.cache/wavellite/llvm-24-emscripten"
+          DEPS_CACHE="$HOME/.cache/wavellite/wasm-deps/nothreads"
+          if [ -f "$LLVM_CACHE/lib/libLLVMCore.a" ] && [ -f "$LLVM_CACHE/lib/liblldWasm.a" ] && [ -f "$DEPS_CACHE/libgc.a" ]; then
+            echo "Restored Emscripten LLVM 24 SDK from actions/cache."
+            echo "have_sdk=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          mkdir -p "$HOME/.cache/wavellite"
+          if gh release download "${{ steps.meta.outputs.sdk_tag }}" \
+               --repo "${{ steps.meta.outputs.sdk_repo }}" \
+               --pattern "${{ steps.meta.outputs.sdk_asset }}" \
+               --dir "$RUNNER_TEMP" --clobber 2>/dev/null; then
+            echo "Downloaded prebuilt SDK ${{ steps.meta.outputs.sdk_asset }} from GitHub Release ${{ steps.meta.outputs.sdk_tag }}!"
+            tar -C "$HOME/.cache/wavellite" -I zstd -xf "$RUNNER_TEMP/${{ steps.meta.outputs.sdk_asset }}"
+            rm -f "$RUNNER_TEMP/${{ steps.meta.outputs.sdk_asset }}"
+            echo "have_sdk=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No prebuilt GitHub Release SDK found yet; scripts/build.sh will compile and seed the SDK."
+            echo "have_sdk=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Static Wavellite WebAssembly Site (dist/)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${EMSDK:-}" ] && [ -d "$EMSDK/upstream/bin" ]; then
+            export PATH="$EMSDK/upstream/bin:$PATH"
+          fi
+          export WAVELLITE_LLVM24_SRC="$RUNNER_TEMP/llvm-24-src"
+          export WAVELLITE_LLVM_EMSCRIPTEN_BUILD="$HOME/.cache/wavellite/llvm-24-emscripten"
+          export WAVELLITE_WASM_DEPS_DIR="$HOME/.cache/wavellite/wasm-deps/nothreads"
+          bash ./scripts/build.sh
+
+      - name: Auto-Publish Toolchain SDK Release Asset (First Run Seed)
+        if: steps.sdk_dl.outputs.have_sdk != 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          LLVM_BUILD="$HOME/.cache/wavellite/llvm-24-emscripten"
+          LLVM_SRC="$RUNNER_TEMP/llvm-24-src"
+          WASM_DEPS="$HOME/.cache/wavellite/wasm-deps/nothreads"
+          STAGE="$RUNNER_TEMP/sdk-stage"
+          mkdir -p "$STAGE/llvm-24-emscripten/lib" \
+                   "$STAGE/llvm-24-emscripten/include" \
+                   "$STAGE/llvm-24-emscripten/tools/lld/include" \
+                   "$STAGE/llvm-24-emscripten/sdk_headers/llvm" \
+                   "$STAGE/llvm-24-emscripten/sdk_headers/lld" \
+                   "$STAGE/wasm-deps/nothreads"
+
+          find "$LLVM_BUILD/lib" -maxdepth 1 \( -name 'libLLVM*.a' -o -name 'liblld*.a' \) \
+            ! -name '*Windows*' ! -name '*LibDriver*' ! -name '*Dlltool*' \
+            ! -name '*lldCOFF*' ! -name '*lldELF*' ! -name '*lldMachO*' ! -name '*lldMinGW*' \
+            ! -name '*Exegesis*' ! -name '*ExecutionEngine*' ! -name '*Interpreter*' ! -name '*MCJIT*' ! -name '*Orc*' ! -name '*JITLink*' ! -name '*XRay*' \
+            -exec cp {} "$STAGE/llvm-24-emscripten/lib/" \;
+
+          cp -r "$LLVM_BUILD/include/." "$STAGE/llvm-24-emscripten/include/"
+          [ -d "$LLVM_BUILD/tools/lld/include" ] && cp -r "$LLVM_BUILD/tools/lld/include/." "$STAGE/llvm-24-emscripten/tools/lld/include/"
+          [ -d "$LLVM_SRC/llvm/include" ] && cp -r "$LLVM_SRC/llvm/include" "$STAGE/llvm-24-emscripten/sdk_headers/llvm/include"
+          [ -d "$LLVM_SRC/lld/include" ] && cp -r "$LLVM_SRC/lld/include" "$STAGE/llvm-24-emscripten/sdk_headers/lld/include"
+          cp -r "$WASM_DEPS/." "$STAGE/wasm-deps/nothreads/"
+
+          ASSET="$RUNNER_TEMP/${{ steps.meta.outputs.sdk_asset }}"
+          tar -C "$STAGE" -I 'zstd -19 -T0' -cf "$ASSET" llvm-24-emscripten wasm-deps
+
+          TAG="${{ steps.meta.outputs.sdk_tag }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$ASSET" \
+              --title "Wavellite Emscripten LLVM 24 WebAssembly Toolchain SDK" \
+              --notes "Prebuilt Emscripten ${{ steps.meta.outputs.emsdk_version }} LLVM 24 WebAssembly + lldWasm static archives and runtime libraries." \
+              --prerelease
+          else
+            gh release upload "$TAG" "$ASSET" --clobber
+          fi
+
+      - name: Run Zero-Crystal Headless V8 WebAssembly Pipeline Spec
+        shell: bash
+        run: node ./spec/wasm_pipeline_spec.mjs
+
+      - name: Run Headless Chrome Real-Browser E2E Static Site Spec
+        shell: bash
+        run: node ./spec/e2e_browser_spec.mjs
+
+      - name: Run Carbon Repository Doctor Audit
+        shell: bash
+        run: |
+          shards install --skip-postinstall
+          mkdir -p bin
+          crystal build lib/carbon/src/carbon/cli.cr -o bin/carbon
+          ./bin/carbon doctor
+
+      - name: Configure GitHub Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages Artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy-pages:
+    name: Deploy Wavellite to GitHub Pages
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build-and-verify
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

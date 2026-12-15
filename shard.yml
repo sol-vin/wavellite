@@ -1,0 +1,17 @@
+name: wavellite
+version: 0.1.1
+
+authors:
+  - Ian Rash <sol@sol.vin>
+
+description: |
+  100% client-side Crystal language playground and project workspace powered by
+  Crystal + LLVM 24 + LLD compiled to WebAssembly for static GitHub Pages hosting.
+
+development_dependencies:
+  carbon:
+    github: sol-vin/carbon
+    branch: main
+
+license: MIT
+crystal: ">= 1.20.0"

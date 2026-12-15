@@ -1,0 +1,20 @@
+# Build & output artifacts
+/bin/
+/build/
+/dist/
+/lib/
+/node_modules/
+
+# Generated embedded VFS blobs
+/src/compiler/stdlib_vfs_blob.c
+/rsrc/compiler/stdlib_vfs.zip
+/rsrc/compiler/stdlib_vfs.sha256
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
+*.pdb
+*.obj
+*.o
+*.ilk
+*.exp
