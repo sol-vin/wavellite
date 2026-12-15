@@ -13,8 +13,23 @@ const CACHE_NAME = 'wavellite-wasm-v1';
 
 let compilerModule = null;
 let initPromise = null;
+let binaryenPromise = null;
 let cancelView = null;
 let versionBanner = '';
+
+async function getBinaryen(baseUrl) {
+  if (!binaryenPromise) {
+    binaryenPromise = import(new URL('vendor/binaryen.js', baseUrl).href)
+      .then(function (m) {
+        return m && m.default ? m.default : m;
+      })
+      .catch(function (err) {
+        binaryenPromise = null;
+        throw err;
+      });
+  }
+  return binaryenPromise;
+}
 
 async function fetchWithProgress(url, expectedBytes, onProgress) {
   const resp = await fetch(url, { cache: 'no-cache' });
@@ -387,14 +402,40 @@ self.onmessage = async function (e) {
       const compileMs = performance.now() - t0;
 
       if (exitCode === 0) {
-        const outBytes = FS.readFile(outWasm);
+        let outBytes = FS.readFile(outWasm);
+        if (data.asyncify !== false) {
+          const baseUrl = new URL('../', self.location.href).href;
+          self.postMessage({
+            type: 'progress',
+            stageIdx: 14,
+            totalStages: 14,
+            stageName: 'Binaryen Asyncify|sub=1/1|cached=0|detail=instrumenting cooperative Wasm fibers',
+            elapsedMs: -1,
+            heapMb: 0,
+          });
+          const binaryen = await getBinaryen(baseUrl);
+          binaryen.clearPassArguments();
+          binaryen.setDebugInfo(!data.release);
+          binaryen.setPassArgument('asyncify-ignore-imports', '1');
+          binaryen.setPassArgument('asyncify-removelist', '__crystal_wasm_fiber_trampoline,GC_*,platform_get_mem');
+          const bMod = binaryen.readBinary(outBytes);
+          const passes = ['spill-pointers', 'asyncify'];
+          if (data.release) {
+            passes.push('strip-debug', 'strip-producers');
+          }
+          bMod.runPasses(passes);
+          outBytes = bMod.emitBinary();
+          bMod.dispose();
+        }
+
+        const totalMs = performance.now() - t0;
         const copy = outBytes.slice().buffer;
         self.postMessage(
           {
             type: 'build-done',
             requestId: data.requestId,
             exitCode: 0,
-            compileMs: compileMs,
+            compileMs: totalMs,
             wasmBytes: copy,
           },
           [copy]

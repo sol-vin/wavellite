@@ -133,10 +133,11 @@ if (-not ((Test-Path "$LlvmEmscriptenBuild\lib\libLLVMCore.a") -and (Test-Path "
 }
 
 # 3. Pack Crystal Standard Library VFS -> build/stdlib_vfs_blob.o
+$PackVfsScript = Join-Path $RepoRoot "scripts\pack_stdlib_vfs.cr"
 $StdlibBlobC = Join-Path $BuildDir "stdlib_vfs_blob.c"
 $StdlibZip = Join-Path $BuildDir "stdlib_vfs.zip"
 $StdlibObj = Join-Path $BuildDir "stdlib_vfs_blob.o"
-if ($Force -or (-not (Test-Path $StdlibObj))) {
+if ($Force -or (-not (Test-Path $StdlibObj)) -or ((Get-Item $PackVfsScript).LastWriteTimeUtc -gt (Get-Item $StdlibObj).LastWriteTimeUtc)) {
   Write-Host "[WavelliteBuild] Packing Crystal stdlib VFS from $CrystalRepo\src..."
   $env:CRYSTAL_PATH = "$CrystalRepo\src"
   Invoke-NativeChecked {
@@ -228,6 +229,7 @@ $CompilerGzWasm = Join-Path $DistWasmDir "wavellite_compiler.wasm.gz"
 
 $NeedCompilerLink = $Force -or (-not (Test-Path $CompilerGzWasm)) -or (-not (Test-Path $CompilerOutJs)) `
   -or ((Get-Item $CompilerObj).LastWriteTimeUtc -gt (Get-Item $CompilerGzWasm).LastWriteTimeUtc) `
+  -or ((Get-Item $StdlibObj).LastWriteTimeUtc -gt (Get-Item $CompilerGzWasm).LastWriteTimeUtc) `
   -or ((Get-Item $LldBridgeObj).LastWriteTimeUtc -gt (Get-Item $CompilerGzWasm).LastWriteTimeUtc)
 
 if ($NeedCompilerLink) {
@@ -329,8 +331,8 @@ if ($Force -or (-not (Test-Path $RunnerOutWasm)) -or ((Get-Item $RunnerSrc).Last
         -sSTACK_SIZE=8388608 `
         -sFILESYSTEM=1 `
         -sFORCE_FILESYSTEM=1 `
-        "-sEXPORTED_FUNCTIONS=_wavellite_flush_stdio,_wavellite_stack_base,_wavellite_stack_end,_malloc,_free" `
-        "-sEXPORTED_RUNTIME_METHODS=FS,LDSO,loadDynamicLibrary,UTF8ToString,stringToUTF8,lengthBytesUTF8,stackSave,stackRestore,stackAlloc,HEAPU8,HEAPU32,wasmMemory" `
+        "-sEXPORTED_FUNCTIONS=_wavellite_flush_stdio,_wavellite_stack_base,_wavellite_stack_end,_wavellite_pty_set_mode,_wavellite_pty_get_mode,_wavellite_pty_read,_wavellite_pty_has_ready,_wavellite_wait_ms,_wavellite_net_notify_port,_wavellite_net_poll_packet,_wavellite_net_ui_send,_wavellite_net_ui_close,_wavellite_http_fetch,_wavellite_ws_connect,_wavellite_ws_send,_wavellite_ws_close,_malloc,_free" `
+        "-sEXPORTED_RUNTIME_METHODS=FS,LDSO,loadDynamicLibrary,UTF8ToString,stringToUTF8,lengthBytesUTF8,stackSave,stackRestore,stackAlloc,HEAP8,HEAPU8,HEAP32,HEAPU32,wasmMemory" `
         -o "$RunnerOutJs"
     } "Building wavellite_runner failed"
   } finally {
@@ -338,9 +340,12 @@ if ($Force -or (-not (Test-Path $RunnerOutWasm)) -or ((Get-Item $RunnerSrc).Last
   }
 }
 
-# 8. Ensure vendored CodeMirror 6 bundle & copy static web/ assets into dist/
-if (-not (Test-Path "$RepoRoot\web\vendor\codemirror.bundle.js")) {
-  Invoke-NativeChecked { & $NodeExe "$RepoRoot\scripts\vendor_codemirror.mjs" } "Vendoring CodeMirror 6 failed"
+# 8. Ensure vendored frontend bundles (CodeMirror 6, xterm.js, Binaryen) & copy static web/ assets into dist/
+if ((-not (Test-Path "$RepoRoot\web\vendor\codemirror.bundle.js")) -or
+    (-not (Test-Path "$RepoRoot\web\vendor\xterm.bundle.js")) -or
+    (-not (Test-Path "$RepoRoot\web\vendor\xterm.css")) -or
+    (-not (Test-Path "$RepoRoot\web\vendor\binaryen.js"))) {
+  Invoke-NativeChecked { & $NodeExe "$RepoRoot\scripts\vendor_codemirror.mjs" } "Vendoring frontend bundles failed"
 }
 
 Copy-Item -Force -Recurse "$RepoRoot\web\*" "$DistDir\"

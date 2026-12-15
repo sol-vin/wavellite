@@ -287,12 +287,15 @@ EMCC_FORCE_STDLIBS=1 emcc "$REPO_ROOT/c_src/wavellite_runner.c" \
   -sSTACK_SIZE=8388608 \
   -sFILESYSTEM=1 \
   -sFORCE_FILESYSTEM=1 \
-  -sEXPORTED_FUNCTIONS=_wavellite_flush_stdio,_wavellite_stack_base,_wavellite_stack_end,_malloc,_free \
-  -sEXPORTED_RUNTIME_METHODS=FS,LDSO,loadDynamicLibrary,UTF8ToString,stringToUTF8,lengthBytesUTF8,stackSave,stackRestore,stackAlloc,HEAPU8,HEAPU32,wasmMemory \
+  -sEXPORTED_FUNCTIONS=_wavellite_flush_stdio,_wavellite_stack_base,_wavellite_stack_end,_wavellite_pty_set_mode,_wavellite_pty_get_mode,_wavellite_pty_read,_wavellite_pty_has_ready,_wavellite_wait_ms,_wavellite_net_notify_port,_wavellite_net_poll_packet,_wavellite_net_ui_send,_wavellite_net_ui_close,_wavellite_http_fetch,_wavellite_ws_connect,_wavellite_ws_send,_wavellite_ws_close,_malloc,_free \
+  -sEXPORTED_RUNTIME_METHODS=FS,LDSO,loadDynamicLibrary,UTF8ToString,stringToUTF8,lengthBytesUTF8,stackSave,stackRestore,stackAlloc,HEAP8,HEAPU8,HEAP32,HEAPU32,wasmMemory \
   -o "$DIST_WASM_DIR/wavellite_runner.js"
 
-# 8. Ensure CodeMirror 6 bundle & stage static web/ site into dist/
-if [ ! -f "$REPO_ROOT/web/vendor/codemirror.bundle.js" ]; then
+# 8. Ensure vendored frontend bundles (CodeMirror 6, xterm.js, Binaryen) & stage static web/ site into dist/
+if [ ! -f "$REPO_ROOT/web/vendor/codemirror.bundle.js" ] || \
+   [ ! -f "$REPO_ROOT/web/vendor/xterm.bundle.js" ] || \
+   [ ! -f "$REPO_ROOT/web/vendor/xterm.css" ] || \
+   [ ! -f "$REPO_ROOT/web/vendor/binaryen.js" ]; then
   node "$REPO_ROOT/scripts/vendor_codemirror.mjs"
 fi
 

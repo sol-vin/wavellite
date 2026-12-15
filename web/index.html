@@ -4,8 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Wavellite — Crystal WebAssembly Playground</title>
-  <meta name="description" content="Compile, format, and execute Crystal projects 100% client-side in your browser using Crystal + LLVM 24 + LLD on WebAssembly." />
+  <meta name="description" content="Compile, format, install shards, and run interactive Crystal TUIs & servers 100% client-side in your browser using Crystal + LLVM 24 + LLD on WebAssembly." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpolygon points='32,4 58,20 50,54 14,54 6,20' fill='%23064e3b' stroke='%2334d399' stroke-width='3'/%3E%3Cline x1='32' y1='32' x2='32' y2='4' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='58' y2='20' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='50' y2='54' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='14' y2='54' stroke='%236ee7b7' stroke-width='2'/%3E%3Cline x1='32' y1='32' x2='6' y2='20' stroke='%236ee7b7' stroke-width='2'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23a7f3d0'/%3E%3C/svg%3E" />
+  <script src="./coi-serviceworker.js"></script>
+  <link rel="stylesheet" href="./vendor/xterm.css" />
   <link rel="stylesheet" href="./styles/wavellite.css" />
 </head>
 <body>
@@ -77,13 +79,44 @@
 
     <!-- Main Split Workspace -->
     <main id="workspace-split" class="workspace-split">
-      <!-- Left Pane: Multi-File Crystal Editor -->
+      <!-- Left Pane: Multi-File Crystal & shard.yml Editor -->
       <section class="pane editor-pane" aria-label="Crystal Editor">
         <div class="pane-header">
           <div id="file-tabs" class="file-tabs" role="tablist"></div>
           <div class="pane-tools">
+            <button id="btn-shards" class="tab-add-btn shards-toggle-btn" title="Manage Crystal Shards (shard.yml)">
+              <span>📦 Shards</span>
+              <span id="shards-badge" class="tab-badge badge-accent hidden">0</span>
+            </button>
             <button id="btn-add-file" class="tab-add-btn" title="Add file to project (+)">+ File</button>
           </div>
+        </div>
+
+        <!-- Collapsible Browser Shards Drawer -->
+        <div id="shards-drawer" class="shards-drawer hidden">
+          <div class="shards-drawer-header">
+            <div>
+              <strong>Browser Shards Manager</strong>
+              <span class="shards-sub">Resolves GitHub Crystal shards &amp; caches in IndexedDB (mounted at <code>lib/</code>)</span>
+            </div>
+            <div class="shards-actions">
+              <button id="btn-open-shard-yml" class="mini-btn" title="Open or create shard.yml tab">Edit shard.yml</button>
+              <button id="btn-sync-shards" class="mini-btn mini-btn-accent" title="Resolve and download dependencies from shard.yml">Sync Shards</button>
+              <button id="btn-clear-shards" class="mini-btn" title="Clear cached shards in IndexedDB">Clear Cache</button>
+              <button id="btn-close-shards" class="mini-btn" title="Close Shards panel">✕</button>
+            </div>
+          </div>
+
+          <div class="shards-quick-row">
+            <span class="shards-quick-label">Quick add:</span>
+            <div id="shards-quick-chips" class="shards-quick-chips"></div>
+          </div>
+
+          <div id="shards-status-line" class="shards-status-line">
+            Add dependencies in <code>shard.yml</code> — Wavellite automatically syncs shards before compiling.
+          </div>
+
+          <div id="shards-installed-list" class="shards-installed-list"></div>
         </div>
 
         <div id="editor-mount" class="editor-mount"></div>
@@ -97,22 +130,28 @@
 
       <div id="split-gutter" class="split-gutter" role="separator" aria-orientation="vertical" tabindex="0"></div>
 
-      <!-- Right Pane: Output, Diagnostics, Stages & STDIN -->
-      <section class="pane output-pane" aria-label="Execution Output and Compiler Telemetry">
+      <!-- Right Pane: Interactive xterm.js Terminal, Network Inspector, Diagnostics, Compiler & Input -->
+      <section class="pane output-pane" aria-label="Interactive Terminal and Network Inspector">
         <div class="pane-header">
           <div class="panel-tabs" role="tablist">
-            <button class="panel-tab active" data-panel="output" role="tab">Output</button>
+            <button class="panel-tab active" data-panel="output" role="tab">Terminal</button>
+            <button class="panel-tab" data-panel="network" role="tab">
+              Network
+              <span id="net-badge" class="tab-badge badge-accent hidden">0</span>
+            </button>
             <button class="panel-tab" data-panel="diagnostics" role="tab">
               Diagnostics
               <span id="diag-badge" class="tab-badge hidden">0</span>
             </button>
             <button class="panel-tab" data-panel="stages" role="tab">Compiler</button>
-            <button class="panel-tab" data-panel="stdin" role="tab">STDIN</button>
+            <button class="panel-tab" data-panel="stdin" role="tab">Input / ARGV</button>
           </div>
 
           <div class="pane-tools">
-            <button id="btn-copy-out" class="mini-btn" title="Copy output to clipboard">Copy</button>
-            <button id="btn-clear-out" class="mini-btn" title="Clear output">Clear</button>
+            <span id="pty-mode-pill" class="pty-mode-pill" title="Virtual PTY dimensions and line discipline">80×24 • Cooked</span>
+            <button id="btn-pty-eof" class="mini-btn" title="Send Ctrl+D (EOF) to running terminal">EOF</button>
+            <button id="btn-copy-out" class="mini-btn" title="Copy terminal output to clipboard">Copy</button>
+            <button id="btn-clear-out" class="mini-btn" title="Clear terminal">Clear</button>
           </div>
         </div>
 
@@ -127,31 +166,97 @@
           </div>
         </div>
 
-        <!-- Tab 1: Terminal Output -->
-        <div id="panel-output" class="panel-body active">
-          <pre id="terminal-output" class="terminal-output"><span class="terminal-placeholder">Press Run (Ctrl+Enter) to compile and execute Crystal directly in WebAssembly.</span></pre>
+        <!-- Tab 1: Interactive xterm.js Terminal -->
+        <div id="panel-output" class="panel-body panel-terminal-body active">
+          <div id="terminal-output" class="xterm-host" aria-label="Interactive Terminal"></div>
         </div>
 
-        <!-- Tab 2: Structured Compiler Diagnostics -->
+        <!-- Tab 2: Virtual Server Network Inspector (HTTP / WebSocket / TCP / UDP) -->
+        <div id="panel-network" class="panel-body hidden">
+          <div class="net-panel">
+            <div class="net-ports-bar">
+              <span class="net-ports-title">Listening Virtual Ports:</span>
+              <div id="net-ports-list" class="net-ports-list">
+                <span class="net-empty-ports">None active (start a <code>TCPServer</code>, <code>HTTP::Server</code>, or <code>UDPSocket</code>)</span>
+              </div>
+            </div>
+
+            <div class="net-mode-bar">
+              <button type="button" class="net-mode-btn active" data-net-mode="http">HTTP Client</button>
+              <button type="button" class="net-mode-btn" data-net-mode="ws">WebSocket</button>
+              <button type="button" class="net-mode-btn" data-net-mode="tcp">Raw TCP</button>
+              <button type="button" class="net-mode-btn" data-net-mode="udp">UDP Datagram</button>
+            </div>
+
+            <!-- HTTP Sub-panel -->
+            <div id="net-view-http" class="net-subview">
+              <div class="net-req-bar">
+                <select id="net-http-method" class="select-control net-method-select" aria-label="HTTP Method">
+                  <option value="GET">GET</option>
+                  <option value="POST">POST</option>
+                  <option value="PUT">PUT</option>
+                  <option value="DELETE">DELETE</option>
+                </select>
+                <input id="net-http-port" type="number" class="modal-input net-port-input" value="8080" min="1" max="65535" title="Virtual TCP Port" />
+                <input id="net-http-path" type="text" class="modal-input net-path-input" value="/" placeholder="/api/status" spellcheck="false" />
+                <button id="btn-net-http-send" class="btn btn-primary">Send</button>
+              </div>
+
+              <textarea id="net-http-body" class="net-body-input" rows="2" placeholder="Optional request body (for POST / PUT)…" spellcheck="false"></textarea>
+
+              <div class="net-resp-header">
+                <span id="net-http-status" class="exit-badge exit-idle">No response yet</span>
+                <div class="net-resp-tabs">
+                  <button type="button" id="btn-net-tab-raw" class="mini-btn active">Raw / JSON</button>
+                  <button type="button" id="btn-net-tab-preview" class="mini-btn">HTML Preview</button>
+                </div>
+              </div>
+
+              <pre id="net-http-output" class="net-output-pre">Send an HTTP request to your running Crystal HTTP::Server or TCPServer.</pre>
+              <iframe id="net-html-preview" class="net-html-preview hidden" sandbox="" title="Sandboxed HTML Response Preview"></iframe>
+            </div>
+
+            <!-- WebSocket / Raw TCP / UDP Interactive Stream Sub-panel -->
+            <div id="net-view-stream" class="net-subview hidden">
+              <div class="net-req-bar">
+                <input id="net-stream-port" type="number" class="modal-input net-port-input" value="8080" min="1" max="65535" title="Target Port" />
+                <input id="net-stream-path" type="text" class="modal-input net-path-input" value="/ws" placeholder="/ws (WebSocket path)" spellcheck="false" />
+                <button id="btn-net-stream-connect" class="btn btn-primary">Connect</button>
+                <button id="btn-net-stream-close" class="btn btn-secondary hidden">Disconnect</button>
+              </div>
+
+              <div class="net-req-bar">
+                <input id="net-stream-payload" type="text" class="modal-input net-path-input" placeholder="Message or line to send…" spellcheck="false" />
+                <button id="btn-net-stream-send" class="btn btn-secondary">Send Payload</button>
+              </div>
+
+              <pre id="net-stream-log" class="net-output-pre">Interactive session log…</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Structured Compiler Diagnostics -->
         <div id="panel-diagnostics" class="panel-body hidden">
           <div id="diagnostics-list" class="diagnostics-list">
             <div class="empty-state">No compiler errors or warnings.</div>
           </div>
         </div>
 
-        <!-- Tab 3: 14-Stage Compiler Telemetry -->
+        <!-- Tab 4: 14-Stage Compiler Telemetry -->
         <div id="panel-stages" class="panel-body hidden">
           <div id="stages-summary" class="stages-summary">
-            In-browser toolchain idle. Runs <code>Crystal::Compiler</code> + LLVM 24 + <code>lld::wasm::link</code> with zero server calls.
+            In-browser toolchain idle. Runs <code>Crystal::Compiler</code> + LLVM 24 + <code>lld::wasm::link</code> + Binaryen Asyncify with zero server calls.
           </div>
           <div id="stages-list" class="stages-list"></div>
         </div>
 
-        <!-- Tab 4: Standard Input Buffer -->
+        <!-- Tab 5: Pre-seeded STDIN & CLI ARGV -->
         <div id="panel-stdin" class="panel-body hidden">
           <div class="stdin-wrapper">
-            <label for="stdin-textarea" class="stdin-label">Standard Input (<code>STDIN</code>) fed to your Crystal program on Run:</label>
-            <textarea id="stdin-textarea" class="stdin-textarea" spellcheck="false" placeholder="Type lines for gets / STDIN.each_line here…"></textarea>
+            <label for="argv-input" class="stdin-label">Command-Line Arguments (<code>ARGV</code>):</label>
+            <input id="argv-input" type="text" class="modal-input" placeholder="--verbose input.txt" spellcheck="false" />
+            <label for="stdin-textarea" class="stdin-label">Pre-seeded Standard Input (<code>STDIN</code>) fed before live terminal keystrokes:</label>
+            <textarea id="stdin-textarea" class="stdin-textarea" spellcheck="false" placeholder="Optional batch STDIN lines (interactive programs can also read directly from the Terminal tab!)…"></textarea>
           </div>
         </div>
 
@@ -167,8 +272,8 @@
   <div id="file-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <h3 id="file-modal-title" class="modal-title">Add Project File</h3>
-      <p class="modal-desc">Add a <code>.cr</code> source file (importable via <code>require "./name"</code>) or a virtual data file (readable via <code>File.read</code>).</p>
-      <input id="file-modal-input" type="text" class="modal-input" placeholder="helper.cr or data.txt" autocomplete="off" spellcheck="false" />
+      <p class="modal-desc">Add a <code>.cr</code> source file, <code>shard.yml</code> manifest, or virtual data file (readable via <code>File.read</code>).</p>
+      <input id="file-modal-input" type="text" class="modal-input" placeholder="helper.cr, shard.yml, or data.txt" autocomplete="off" spellcheck="false" />
       <div id="file-modal-error" class="modal-error hidden"></div>
       <div class="modal-actions">
         <button id="file-modal-cancel" class="btn btn-secondary">Cancel</button>

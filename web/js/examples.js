@@ -30,6 +30,241 @@ end
     },
   },
   {
+    id: 'opal_tui',
+    label: 'Opal Interactive TUI (shard.yml + xterm.js)',
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'shard.yml': `name: opal_mineral_tui
+version: 0.1.0
+
+dependencies:
+  opal:
+    github: sol-vin/opal
+    branch: main
+`,
+      'main.cr': `require "opal"
+
+class MineralDashboard
+  include Opal::TEA::Model
+
+  MINERALS = [
+    {"Wavellite", "Al3(PO4)2(OH,F)3·5H2O", "Orthorhombic", 3.5},
+    {"Lapis Lazuli", "(Na,Ca)8(AlSiO4)6(S,SO4)2", "Isometric", 5.5},
+    {"Citrine", "SiO2", "Trigonal", 7.0},
+    {"Tourmaline", "NaFe3Al6(BO3)3Si6O18(OH)4", "Trigonal", 7.5},
+  ]
+
+  getter selected : Int32
+  getter energy : Int32
+  getter clicks : Int32
+  getter last_mouse : String
+  getter cols : Int32
+  getter rows : Int32
+
+  def initialize(
+    @selected = 0,
+    @energy = 60,
+    @clicks = 0,
+    @last_mouse = "click anywhere",
+    @cols = 80,
+    @rows = 24,
+  )
+  end
+
+  def init : Opal::TEA::Cmd
+    Opal::TEA::Cmd.none
+  end
+
+  def update(msg : Opal::TEA::Msg) : {Opal::TEA::Model, Opal::TEA::Cmd}
+    case msg
+    when Opal::TEA::WindowSizeMsg
+      {MineralDashboard.new(@selected, @energy, @clicks, @last_mouse, msg.width, msg.height), Opal::TEA::Cmd.none}
+    when Opal::TEA::MouseMsg
+      if msg.left_click?
+        row_idx = (msg.y - 6).clamp(0, MINERALS.size - 1)
+        info = "(#{msg.x}, #{msg.y})"
+        {MineralDashboard.new(row_idx, @energy, @clicks + 1, info, @cols, @rows), Opal::TEA::Cmd.none}
+      else
+        {self, Opal::TEA::Cmd.none}
+      end
+    when Opal::TEA::KeyMsg
+      if msg.matches?("q") || msg.matches?("esc") || msg.matches?("ctrl+c")
+        {self, Opal::TEA::Cmd.quit}
+      elsif msg.matches?("up") || msg.matches?("k")
+        nxt = (@selected - 1) % MINERALS.size
+        {MineralDashboard.new(nxt, @energy, @clicks, @last_mouse, @cols, @rows), Opal::TEA::Cmd.none}
+      elsif msg.matches?("down") || msg.matches?("j")
+        nxt = (@selected + 1) % MINERALS.size
+        {MineralDashboard.new(nxt, @energy, @clicks, @last_mouse, @cols, @rows), Opal::TEA::Cmd.none}
+      elsif msg.matches?("right") || msg.matches?("l") || msg.char == '+' || msg.char == '='
+        {MineralDashboard.new(@selected, (@energy + 10).clamp(0, 100), @clicks, @last_mouse, @cols, @rows), Opal::TEA::Cmd.none}
+      elsif msg.matches?("left") || msg.matches?("h") || msg.char == '-'
+        {MineralDashboard.new(@selected, (@energy - 10).clamp(0, 100), @clicks, @last_mouse, @cols, @rows), Opal::TEA::Cmd.none}
+      else
+        {self, Opal::TEA::Cmd.none}
+      end
+    else
+      {self, Opal::TEA::Cmd.none}
+    end
+  end
+
+  def view : String
+    cur = MINERALS[@selected]
+    filled = (@energy // 5).clamp(0, 20)
+    gauge = "█" * filled + "░" * (20 - filled)
+
+    title_pad = " " * 14
+    sub_plain = "  Viewport: #{@cols}x#{@rows} • Clicks: #{@clicks} (#{@last_mouse})"
+    sub_padded = sub_plain.size >= 62 ? sub_plain[0, 62] : sub_plain.ljust(62)
+
+    String.build do |io|
+      io << "\\e[2J\\e[H"
+      io << "\\e[1;38;2;52;211;153m╭──────────────────────────────────────────────────────────────╮\\e[0m\\n"
+      io << "\\e[1;38;2;52;211;153m│\\e[0m  ◆ \\e[1;97mOpal TEA TUI inside Wavellite WebAssembly\\e[0m   #{title_pad}\\e[1;38;2;52;211;153m│\\e[0m\\n"
+      io << "\\e[1;38;2;52;211;153m│\\e[0m\\e[90m#{sub_padded}\\e[0m\\e[1;38;2;52;211;153m│\\e[0m\\n"
+      io << "\\e[1;38;2;52;211;153m╰──────────────────────────────────────────────────────────────╯\\e[0m\\n\\n"
+
+      MINERALS.each_with_index do |m, idx|
+        if idx == @selected
+          io << "  \\e[1;38;2;16;185;129m❯ " << m[0].ljust(15) << "\\e[0m \\e[36m" << m[2].ljust(14) << "\\e[0m Mohs " << m[3] << "\\n"
+        else
+          io << "    \\e[37m" << m[0].ljust(15) << "\\e[0m \\e[90m" << m[2].ljust(14) << " Mohs " << m[3] << "\\e[0m\\n"
+        end
+      end
+
+      io << "\\n  \\e[1;97mSelected Formula:\\e[0m \\e[38;2;253;224;71m#{cur[1]}\\e[0m\\n"
+      io << "  \\e[1;97mLattice Energy  :\\e[0m \\e[38;2;56;189;248m[#{gauge}] #{@energy}%\\e[0m\\n\\n"
+      io << "  \\e[90mControls: [↑/↓ or j/k] Select • [←/→ or -/+] Energy • [Click] Mouse • [q] Quit\\e[0m\\n"
+    end
+  end
+end
+
+final = Opal::TEA::Program.new(MineralDashboard.new).run.as(MineralDashboard)
+puts "Exited Opal TUI cleanly! Final selection: #{MineralDashboard::MINERALS[final.selected][0]} (Energy #{final.energy}%)"
+`,
+    },
+  },
+  {
+    id: 'http_ws_server',
+    label: 'HTTP & WebSocket Server (Test in Network Tab)',
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "http/server"
+require "json"
+
+ws_handler = HTTP::WebSocketHandler.new do |ws, ctx|
+  next unless ctx.request.path == "/ws"
+  puts "[WS] Client connected to /ws"
+  ws.send("Connected to Wavellite Crystal WebAssembly WebSocket!")
+  ws.on_message do |msg|
+    puts "[WS] Received: #{msg}"
+    ws.send("Crystal WASM echo: #{msg.upcase}")
+  end
+  ws.on_close do
+    puts "[WS] Client disconnected"
+  end
+end
+
+requests = 0
+
+server = HTTP::Server.new([ws_handler]) do |context|
+  requests += 1
+  path = context.request.path
+  puts "[HTTP] #{context.request.method} #{path} (request ##{requests})"
+
+  case path
+  when "/api/status"
+    context.response.content_type = "application/json"
+    context.response.print({
+      server:   "Wavellite Crystal HTTP::Server",
+      crystal:  Crystal::VERSION,
+      requests: requests,
+      wasm:     true,
+    }.to_json)
+  else
+    context.response.content_type = "text/html; charset=utf-8"
+    context.response.print <<-HTML
+      <!doctype html>
+      <html>
+      <body style="font-family:system-ui;background:#0b131b;color:#e2e8f0;padding:20px">
+        <h2 style="color:#34d399;margin-top:0">💎 Crystal HTTP::Server in WebAssembly</h2>
+        <p>Served live from inside your browser Worker (Request <b>##{requests}</b> to <code>#{path}</code>).</p>
+        <p>Try <code>GET /api/status</code> or open <code>ws://localhost:8080/ws</code> in the <b>Network</b> tab!</p>
+      </body>
+      </html>
+    HTML
+  end
+end
+
+address = server.bind_tcp("127.0.0.1", 8080)
+puts "🟢 Listening on http://#{address} (and ws://#{address}/ws)"
+puts "👉 Switch to the 'Network' tab on the right to send HTTP requests or WebSocket frames!"
+server.listen
+`,
+    },
+  },
+  {
+    id: 'tcp_udp_loopback',
+    label: 'TCP & UDP Loopback + Cooperative Fibers',
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "socket"
+
+done = Channel(Nil).new
+
+# 1. Multi-Fiber TCP Echo Server on 127.0.0.1:9001
+tcp_server = TCPServer.new("127.0.0.1", 9001)
+spawn do
+  while client = tcp_server.accept?
+    spawn do
+      if line = client.gets
+        client.puts "TCP_ACK(#{line.strip.reverse})"
+      end
+      client.close
+    end
+  end
+end
+
+# 2. UDP Datagram Telemetry Receiver on 127.0.0.1:9002
+udp_server = UDPSocket.new
+udp_server.bind("127.0.0.1", 9002)
+spawn do
+  msg, sender = udp_server.receive
+  udp_server.send("UDP_PONG:#{msg.upcase}", to: sender)
+  done.send(nil)
+end
+
+# Test TCP roundtrip across 3 concurrent client fibers
+tcp_results = Channel(String).new(3)
+["wavellite", "crystal", "asyncify"].each do |word|
+  spawn do
+    TCPSocket.open("127.0.0.1", 9001) do |sock|
+      sock.puts(word)
+      tcp_results.send("#{word} -> #{sock.gets}")
+    end
+  end
+end
+
+3.times { puts "[TCP] #{tcp_results.receive}" }
+
+# Test UDP datagram roundtrip
+udp_client = UDPSocket.new
+udp_client.connect("127.0.0.1", 9002)
+udp_client.send("mineral-telemetry-ok")
+reply, _addr = udp_client.receive
+puts "[UDP] #{reply}"
+
+done.receive
+udp_client.close
+udp_server.close
+tcp_server.close
+`,
+    },
+  },
+  {
     id: 'multifile',
     label: 'Multi-File Project (Generics & Structs)',
     entry: 'main.cr',
@@ -199,7 +434,7 @@ Non-Crystal project tabs are mounted directly in the runner's working directory!
       'main.cr': `values = STDIN.each_line.compact_map(&.strip.to_f64?).to_a
 
 if values.empty?
-  puts "Provide numbers in the STDIN tab!"
+  puts "Type numbers in the terminal (press Ctrl+D when done) or pre-fill STDIN!"
 else
   sum = values.sum
   mean = sum / values.size

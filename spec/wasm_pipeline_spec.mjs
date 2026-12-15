@@ -1,30 +1,33 @@
 // =============================================================================
-// Headless Node V8 End-to-End WASM Compiler + Linker + Runner Verification Spec
+// Headless Node V8 End-to-End WASM Compiler + Linker + Asyncify + Runner Spec
 // =============================================================================
-// Proves Wavellite's core invariant:
-//   1. Strips `PATH` completely of any `crystal`, `emcc`, or `wasm-ld` binaries.
-//   2. Boots `dist/wasm/wavellite_compiler.js` + `wavellite_compiler.wasm.gz`.
-//   3. Tests `Crystal.format` inside WebAssembly.
-//   4. Compiles & links 6 Crystal programs (Hello/Colorize, multi-file generics,
-//      compile-time macros, Boehm GC allocation churn + class variable roots,
-//      JSON + PCRE2 Regex + Gzip VFS, and runtime exception handling).
-//   5. Executes every compiled `SIDE_MODULE=2` `.wasm` inside `WavelliteRunnerModule`.
-//   6. Verifies structured JSON syntax/semantic error diagnostics & cancellation.
+// Proves Wavellite's core invariant & Phase 2 capabilities with `PATH = ''`:
+//   1. Boots `dist/wasm/wavellite_compiler.js` + `wavellite_compiler.wasm.gz`.
+//   2. Tests `Crystal.format` inside WebAssembly.
+//   3. Multi-file project + Boehm GC allocation churn + class variable roots.
+//   4. JSON + PCRE2 Regex + Gzip VFS + batch STDIN.
+//   5. WebAssembly Exceptions (`raise` / `rescue` + unhandled exception STDERR).
+//   6. Structured JSON syntax/semantic error diagnostics & cancellation.
+//   7. Cooperative Fibers (`spawn` + `Channel` + `sleep` + `Fiber.yield`) via Binaryen.
+//   8. Virtual PTY (`tty?`, `STDIN.raw`, 64-bit `Opal` `ioctl(TIOCGWINSZ)` & `poll`).
+//   9. Virtual Loopback `TCPServer` + `TCPSocket` + `UDPSocket` + sandbox guard.
+//  10. Full in-process `HTTP::Server` + `HTTP::Client` + `HTTP::WebSocket` roundtrip.
 // =============================================================================
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
-const distWasmDir = path.join(repoRoot, 'dist', 'wasm');
+const distDir = path.join(repoRoot, 'dist');
+const distWasmDir = path.join(distDir, 'wasm');
 const require = createRequire(import.meta.url);
 
-// Enforce zero external `crystal`, `emcc`, or `wasm-ld` executable access!
+// Enforce zero external `crystal`, `shards`, `emcc`, or `wasm-ld` executable access!
 process.env.PATH = '';
 
 function readULEB128(bytes, st) {
@@ -100,6 +103,8 @@ function extractZipSync(FS, zipBuf, destRoot) {
 }
 
 let lastCapturedMemoryBase = 0;
+let activeEnvHook = null;
+
 const origInstantiate = WebAssembly.instantiate.bind(WebAssembly);
 WebAssembly.instantiate = function (source, imports) {
   if (imports && typeof imports === 'object') {
@@ -112,31 +117,54 @@ WebAssembly.instantiate = function (source, imports) {
       };
     }
     if (imports.env) {
+      let isSide = false;
       try {
         const mb = imports.env.__memory_base;
-        if (typeof mb === 'number') lastCapturedMemoryBase = mb >>> 0;
-        else if (mb && typeof mb === 'object' && 'value' in mb) lastCapturedMemoryBase = Number(mb.value) >>> 0;
+        if (typeof mb === 'number') {
+          lastCapturedMemoryBase = mb >>> 0;
+          isSide = true;
+        } else if (mb && typeof mb === 'object' && 'value' in mb) {
+          lastCapturedMemoryBase = Number(mb.value) >>> 0;
+          isSide = true;
+        }
       } catch (_) {}
+
+      if (isSide && activeEnvHook) {
+        const origEnv = imports.env;
+        const h = activeEnvHook;
+        imports.env = new Proxy(origEnv, {
+          get(target, prop, receiver) {
+            if (prop === 'isatty') return (fd) => h.isatty(fd | 0) | 0;
+            if (prop === 'ioctl') return (fd, req, arg) => h.ioctl(origEnv.memory, fd | 0, req, Number(arg || 0) >>> 0) | 0;
+            if (prop === 'poll') return (fds, nfds, tms) => h.poll(origEnv.memory, Number(fds || 0) >>> 0, Number(nfds || 0) >>> 0, Number(tms || 0) | 0) | 0;
+            return Reflect.get(target, prop, receiver);
+          },
+        });
+      }
     }
   }
   return origInstantiate(source, imports);
 };
 
 async function main() {
-  console.log('=== Wavellite Zero-Crystal V8 WebAssembly Pipeline Spec ===');
+  console.log('=== Wavellite Zero-Crystal V8 WebAssembly Pipeline Spec (Phase 2) ===');
 
   const compilerJsPath = path.join(distWasmDir, 'wavellite_compiler.js');
   const compilerGzPath = path.join(distWasmDir, 'wavellite_compiler.wasm.gz');
   const runnerJsPath = path.join(distWasmDir, 'wavellite_runner.js');
   const runnerWasmPath = path.join(distWasmDir, 'wavellite_runner.wasm');
   const linkKitPath = path.join(distWasmDir, 'web_link_kit.zip');
+  const binaryenJsPath = path.join(distDir, 'vendor', 'binaryen.js');
 
-  for (const p of [compilerJsPath, compilerGzPath, runnerJsPath, runnerWasmPath, linkKitPath]) {
+  for (const p of [compilerJsPath, compilerGzPath, runnerJsPath, runnerWasmPath, linkKitPath, binaryenJsPath]) {
     assert.ok(fs.existsSync(p), `Missing expected build artifact: ${p}`);
   }
 
+  const binaryenMod = await import(pathToFileURL(binaryenJsPath).href);
+  const binaryen = binaryenMod.default || binaryenMod;
+
   const gzSizeMb = (fs.statSync(compilerGzPath).size / (1024 * 1024)).toFixed(2);
-  console.log(`[1/6] Decompressing wavellite_compiler.wasm.gz (${gzSizeMb} MB)...`);
+  console.log(`[1/10] Decompressing wavellite_compiler.wasm.gz (${gzSizeMb} MB)...`);
   const compilerWasmBytes = new Uint8Array(zlib.gunzipSync(fs.readFileSync(compilerGzPath)));
   assert.ok(WebAssembly.validate(compilerWasmBytes), 'wavellite_compiler.wasm failed V8 WebAssembly.validate');
 
@@ -170,31 +198,58 @@ async function main() {
   const initRc = compilerMod.ccall('wavellite_compiler_wasm_init', 'number', ['string'], ['/cache']);
   assert.equal(initRc, 0, 'wavellite_compiler_wasm_init must succeed');
   const banner = compilerMod.ccall('wavellite_compiler_version', 'string', [], []);
-  console.log(`      Initialized: ${banner}`);
+  console.log(`       Initialized: ${banner}`);
   assert.match(banner, /Crystal.*LLVM 24/);
 
   // 2. Test in-WASM Crystal.format
-  console.log('[2/6] Testing in-WASM Crystal.format...');
+  console.log('[2/10] Testing in-WASM Crystal.format...');
   const fmtPtr = compilerMod.ccall('wavellite_compiler_wasm_format', 'number', ['string'], ['def add(a,b)\na+b\nend']);
   const fmtRes = JSON.parse(compilerMod.UTF8ToString(fmtPtr));
   compilerMod._free(fmtPtr);
   assert.equal(fmtRes.ok, true);
   assert.equal(fmtRes.formatted, 'def add(a, b)\n  a + b\nend\n');
-  console.log('      Formatter OK.');
+  console.log('       Formatter OK.');
 
   const WavelliteRunnerModule = require(runnerJsPath);
   const runnerWasmBytes = new Uint8Array(fs.readFileSync(runnerWasmPath));
 
-  async function compileAndRun(filesMap, { entry = 'main.cr', stdin = '', release = false } = {}) {
+  function cleanMemDir(FS, dir) {
+    let list = [];
+    try { list = FS.readdir(dir); } catch (_) { return; }
+    for (const f of list) {
+      if (f === '.' || f === '..') continue;
+      const full = dir + '/' + f;
+      try {
+        const st = FS.stat(full);
+        if (FS.isDir(st.mode)) {
+          cleanMemDir(FS, full);
+          FS.rmdir(full);
+        } else {
+          FS.unlink(full);
+        }
+      } catch (_) {}
+    }
+  }
+
+  function mkdirpMem(FS, dir) {
+    let cur = '';
+    for (const p of dir.split('/').filter(Boolean)) {
+      cur += '/' + p;
+      try { FS.mkdir(cur); } catch (_) {}
+    }
+  }
+
+  async function compileAndRun(
+    filesMap,
+    { entry = 'main.cr', stdin = '', release = false, asyncify = true, cols = 100, rows = 32 } = {}
+  ) {
     stages = [];
     diags = [];
-    for (const f of cFS.readdir('/work/project')) {
-      if (f !== '.' && f !== '..') {
-        try { cFS.unlink('/work/project/' + f); } catch (_) {}
-      }
-    }
+    cleanMemDir(cFS, '/work/project');
     for (const [name, content] of Object.entries(filesMap)) {
-      cFS.writeFile('/work/project/' + name, Buffer.from(content, 'utf8'));
+      const full = '/work/project/' + name;
+      mkdirpMem(cFS, full.slice(0, full.lastIndexOf('/')));
+      cFS.writeFile(full, Buffer.from(content, 'utf8'));
     }
     try { cFS.unlink('/work/user_program.wasm'); } catch (_) {}
 
@@ -203,7 +258,7 @@ async function main() {
       output: '/work/user_program.wasm',
       working_dir: '/work/project',
       cache_dir: '/cache',
-      crystal_paths: ['/work/project'],
+      crystal_paths: ['/work/project', '/work/project/src', '/work/project/lib'],
       release,
       single_module: true,
       web_link_kit_dir: '/web_link_kit',
@@ -213,14 +268,94 @@ async function main() {
       return { buildRc, diags: diags.slice(), stdout: '', stderr: '', exitCode: buildRc };
     }
 
-    const userWasm = new Uint8Array(cFS.readFile('/work/user_program.wasm'));
+    let userWasm = new Uint8Array(cFS.readFile('/work/user_program.wasm'));
+    if (asyncify) {
+      binaryen.clearPassArguments();
+      binaryen.setDebugInfo(!release);
+      binaryen.setPassArgument('asyncify-ignore-imports', '1');
+      binaryen.setPassArgument('asyncify-removelist', '__crystal_wasm_fiber_trampoline,GC_*,platform_get_mem');
+      const bMod = binaryen.readBinary(userWasm);
+      const passes = ['spill-pointers', 'asyncify'];
+      if (release) passes.push('strip-debug', 'strip-producers');
+      bMod.runPasses(passes);
+      userWasm = bMod.emitBinary();
+      bMod.dispose();
+    }
+
     assert.ok(WebAssembly.validate(userWasm), 'Compiled user_program.wasm must pass V8 WebAssembly.validate');
     const dsoMemSize = parseDylink0MemorySize(userWasm);
 
     const stdinBytes = Buffer.from(stdin, 'utf8');
     let stdinPos = 0;
+    let ptyRaw = 0;
+    let ptyEcho = 1;
+    const boundPorts = [];
     const outChunks = [];
     const errChunks = [];
+
+    globalThis.__wavelliteHost = {
+      ptySetMode(r, e) { ptyRaw = r | 0; ptyEcho = e | 0; return 0; },
+      ptyGetMode() { return { raw: ptyRaw, echo: ptyEcho }; },
+      ptyHasReady() { return stdinPos < stdinBytes.length ? 1 : 0; },
+      ptyRead(heapU8, dstPtr, maxLen) {
+        if (stdinPos >= stdinBytes.length) return 0;
+        if (ptyRaw) {
+          const n = Math.min(maxLen, stdinBytes.length - stdinPos);
+          for (let i = 0; i < n; i++) heapU8[dstPtr + i] = stdinBytes[stdinPos++];
+          return n;
+        }
+        let copied = 0;
+        while (copied < maxLen && stdinPos < stdinBytes.length) {
+          const b = stdinBytes[stdinPos++];
+          heapU8[dstPtr + copied++] = b;
+          if (b === 10) break;
+        }
+        return copied;
+      },
+      waitMs(ms) {
+        if (ms > 0) {
+          const sab = new SharedArrayBuffer(4);
+          Atomics.wait(new Int32Array(sab), 0, 0, Math.min(ms, 20));
+        }
+        return 0;
+      },
+      netNotifyPort(port, proto, isOpen) {
+        boundPorts.push({ port, proto: proto === 2 ? 'udp' : 'tcp', open: Boolean(isOpen) });
+      },
+      netPollPacket() { return null; },
+      netUiSend() {},
+      netUiClose() {},
+    };
+
+    activeEnvHook = {
+      isatty: (fd) => (fd === 0 || fd === 1 || fd === 2 ? 1 : 0),
+      ioctl: (wasmMem, fd, reqCode, argPtr) => {
+        const rNum = Number(reqCode) >>> 0;
+        if ((rNum === 0x5413 || rNum === 0x40087468) && (fd === 0 || fd === 1 || fd === 2)) {
+          const dv = new DataView(wasmMem.buffer, argPtr, 8);
+          dv.setUint16(0, rows, true);
+          dv.setUint16(2, cols, true);
+          dv.setUint16(4, cols * 8, true);
+          dv.setUint16(6, rows * 16, true);
+          return 0;
+        }
+        return -1;
+      },
+      poll: (wasmMem, fdsPtr, nfds) => {
+        const dv = new DataView(wasmMem.buffer);
+        let ready = 0;
+        for (let i = 0; i < nfds; i++) {
+          const base = fdsPtr + i * 8;
+          const fd = dv.getInt32(base, true);
+          const ev = dv.getInt16(base + 4, true);
+          let rev = 0;
+          if (fd === 0 && (ev & 1) && stdinPos < stdinBytes.length) rev |= 1;
+          dv.setInt16(base + 6, rev, true);
+          if (rev) ready++;
+        }
+        return ready;
+      },
+    };
 
     const runnerMod = await WavelliteRunnerModule({
       wasmBinary: runnerWasmBytes,
@@ -236,10 +371,11 @@ async function main() {
       ],
     });
 
-    try { runnerMod.FS.mkdir('/work'); } catch (_) {}
-    try { runnerMod.FS.mkdir('/work/project'); } catch (_) {}
+    mkdirpMem(runnerMod.FS, '/work/project');
     for (const [name, content] of Object.entries(filesMap)) {
-      runnerMod.FS.writeFile('/work/project/' + name, Buffer.from(content, 'utf8'));
+      const full = '/work/project/' + name;
+      mkdirpMem(runnerMod.FS, full.slice(0, full.lastIndexOf('/')));
+      runnerMod.FS.writeFile(full, Buffer.from(content, 'utf8'));
     }
     runnerMod.FS.chdir('/work/project');
     runnerMod.FS.writeFile('/tmp/user_program.wasm', userWasm);
@@ -276,6 +412,8 @@ async function main() {
         throw err;
       }
     } finally {
+      activeEnvHook = null;
+      globalThis.__wavelliteHost = null;
       runnerMod.stackRestore(sp);
       runnerMod._wavellite_flush_stdio();
     }
@@ -284,6 +422,7 @@ async function main() {
       buildRc: 0,
       diags: diags.slice(),
       stagesCount: stages.length,
+      boundPorts,
       stdout: Buffer.from(outChunks).toString('utf8'),
       stderr: Buffer.from(errChunks).toString('utf8'),
       exitCode,
@@ -291,7 +430,7 @@ async function main() {
   }
 
   // 3. Multi-file project + Boehm GC class variable roots + generics + macros
-  console.log('[3/6] Compiling & running multi-file project + Boehm GC stress test...');
+  console.log('[3/10] Compiling & running multi-file project + Boehm GC stress test...');
   const res1 = await compileAndRun({
     'main.cr': `
       require "./store"
@@ -314,10 +453,10 @@ async function main() {
   assert.equal(res1.buildRc, 0, 'Multi-file build failed: ' + JSON.stringify(res1.diags));
   assert.equal(res1.exitCode, 0);
   assert.equal(res1.stdout.trim(), 'Total=5000 First=item_0 Last=item_4999');
-  console.log(`      Multi-file + Boehm GC DSO roots OK (${res1.stagesCount} compiler progress events).`);
+  console.log(`       Multi-file + Boehm GC DSO roots OK (${res1.stagesCount} compiler progress events).`);
 
   // 4. JSON + PCRE2 Regex + Virtual FS + Gzip + STDIN
-  console.log('[4/6] Compiling & running JSON + PCRE2 Regex + Gzip VFS + STDIN...');
+  console.log('[4/10] Compiling & running JSON + PCRE2 Regex + Gzip VFS + STDIN...');
   const res2 = await compileAndRun(
     {
       'main.cr': `
@@ -342,10 +481,10 @@ async function main() {
   assert.equal(res2.buildRc, 0, 'Stdlib features build failed: ' + JSON.stringify(res2.diags));
   assert.equal(res2.exitCode, 0);
   assert.equal(res2.stdout.trim(), '{"result":"CrystalWasm:wavellite-vfs"}');
-  console.log('      JSON + PCRE2 + Gzip + VFS + STDIN OK.');
+  console.log('       JSON + PCRE2 + Gzip + VFS + STDIN OK.');
 
   // 5. WebAssembly Exceptions (`raise` / `rescue` + unhandled exception STDERR)
-  console.log('[5/6] Testing WebAssembly Exception handling (`raise` / `rescue` + unhandled exit)...');
+  console.log('[5/10] Testing WebAssembly Exception handling (`raise` / `rescue` + unhandled exit)...');
   const res3 = await compileAndRun({
     'main.cr': `
       class CustomMineralError < Exception; end
@@ -361,10 +500,10 @@ async function main() {
   assert.equal(res3.exitCode, 1);
   assert.match(res3.stdout, /Caught: cleavage plane fracture/);
   assert.match(res3.stderr, /Unhandled exception: intentional top-level error/);
-  console.log('      WebAssembly Exceptions OK.');
+  console.log('       WebAssembly Exceptions OK.');
 
   // 6. Structured Diagnostics & Cooperative Cancellation
-  console.log('[6/6] Testing compiler diagnostics & cooperative cancellation...');
+  console.log('[6/10] Testing compiler diagnostics & cooperative cancellation...');
   const errRes = await compileAndRun({
     'main.cr': 'def broken(x : Int32) : String\n  x + 1\nend\nbroken(5)\n',
   });
@@ -382,9 +521,175 @@ async function main() {
   );
   assert.equal(cancelRc, 130, 'Cancelled build must return EXIT_CANCELLED (130)');
   shouldCancel = false;
-  console.log('      Diagnostics & cancellation OK.');
+  console.log('       Diagnostics & cancellation OK.');
 
-  console.log('\n✓ ALL WAVELLITE V8 WEBASSEMBLY PIPELINE SPECS PASSED!');
+  // 7. Cooperative Fibers (`spawn` + `Channel` + `sleep` + `Fiber.yield` + Boehm GC)
+  console.log('[7/10] Testing Cooperative Fibers (`spawn`, `Channel`, `sleep`, `GC.collect`)...');
+  const fiberRes = await compileAndRun({
+    'main.cr': `
+      ch = Channel(Int32).new(4)
+      4.times do |idx|
+        spawn do
+          acc = 0
+          (1..10).each do |n|
+            acc += (idx + 1) * n
+            Fiber.yield
+          end
+          sleep 3.milliseconds
+          GC.collect
+          ch.send(acc)
+        end
+      end
+      total = 0
+      4.times { total += ch.receive }
+      puts "FIBERS_SUM=#{total}"
+    `,
+  });
+  assert.equal(fiberRes.buildRc, 0, 'Fiber build failed: ' + JSON.stringify(fiberRes.diags));
+  assert.equal(fiberRes.exitCode, 0, 'Fiber run stderr: ' + fiberRes.stderr);
+  assert.equal(fiberRes.stdout.trim(), 'FIBERS_SUM=550');
+  console.log('       Cooperative Fibers + Binaryen Asyncify OK.');
+
+  // 8. Virtual PTY (`tty?`, `STDIN.raw`, Opal 64-bit `ioctl(TIOCGWINSZ)` & `poll`)
+  console.log('[8/10] Testing Virtual PTY (`tty?`, `STDIN.raw`, Opal 64-bit `ioctl` & `poll`)...');
+  const ptyRes = await compileAndRun(
+    {
+      'main.cr': `
+        lib LibOpalProbe
+          struct Winsize
+            ws_row : UInt16
+            ws_col : UInt16
+            ws_xpixel : UInt16
+            ws_ypixel : UInt16
+          end
+          struct PollFD
+            fd : Int32
+            events : Int16
+            revents : Int16
+          end
+          fun ioctl(fd : Int32, request : UInt64, arg : Winsize*) : Int32
+          fun opal_poll = poll(fds : Void*, nfds : UInt64, timeout : Int32) : Int32
+        end
+
+        ws = LibOpalProbe::Winsize.new
+        rc = LibOpalProbe.ioctl(1, 0x5413_u64, pointerof(ws))
+        pfd = LibOpalProbe::PollFD.new(fd: 0, events: 1_i16, revents: 0_i16)
+        ready = LibOpalProbe.opal_poll(pointerof(pfd).as(Void*), 1_u64, 5)
+
+        buf = Bytes.new(16)
+        n = 0
+        STDIN.raw do
+          n = STDIN.read(buf)
+        end
+        puts "TTY=#{STDIN.tty? && STDOUT.tty?} IOCTL=#{rc}:#{ws.ws_col}x#{ws.ws_row} POLL=#{ready} RAW=#{buf[0, n].hexstring}"
+      `,
+    },
+    { stdin: '\x1b[A', cols: 112, rows: 36 }
+  );
+  assert.equal(ptyRes.buildRc, 0, 'PTY build failed: ' + JSON.stringify(ptyRes.diags));
+  assert.equal(ptyRes.exitCode, 0, 'PTY stderr: ' + ptyRes.stderr);
+  assert.equal(ptyRes.stdout.trim(), 'TTY=true IOCTL=0:112x36 POLL=1 RAW=1b5b41');
+  console.log('       Virtual PTY & Opal 64-bit ioctl/poll ABI OK.');
+
+  // 9. Virtual Loopback TCPServer + TCPSocket + UDPSocket + External Sandbox Guard
+  console.log('[9/10] Testing Virtual Loopback TCPServer, TCPSocket, and UDPSocket...');
+  const sockRes = await compileAndRun({
+    'main.cr': `
+      require "socket"
+
+      tcp_srv = TCPServer.new("127.0.0.1", 9101)
+      spawn do
+        if client = tcp_srv.accept?
+          msg = client.gets || ""
+          client.puts "ECHO:#{msg.upcase}"
+          client.close
+        end
+      end
+
+      tcp_reply = TCPSocket.open("localhost", 9101) do |s|
+        s.puts "wavellite"
+        s.gets
+      end
+
+      udp_srv = UDPSocket.new
+      udp_srv.bind("127.0.0.1", 9102)
+      spawn do
+        dgram, sender = udp_srv.receive
+        udp_srv.send("DGRAM:#{dgram.reverse}", to: sender)
+      end
+
+      udp_cli = UDPSocket.new
+      udp_cli.connect("127.0.0.1", 9102)
+      udp_cli.send("crystal")
+      udp_reply, _ = udp_cli.receive
+
+      sandbox_blocked = false
+      begin
+        TCPSocket.new("example.org", 9999)
+      rescue ex : Socket::ConnectError
+        sandbox_blocked = ex.message.to_s.includes?("example.org")
+      end
+
+      udp_cli.close
+      udp_srv.close
+      tcp_srv.close
+      puts "#{tcp_reply}|#{udp_reply}|BLOCKED=#{sandbox_blocked}"
+    `,
+  });
+  assert.equal(sockRes.buildRc, 0, 'Socket build failed: ' + JSON.stringify(sockRes.diags));
+  assert.equal(sockRes.exitCode, 0, 'Socket stderr: ' + sockRes.stderr);
+  assert.equal(sockRes.stdout.trim(), 'ECHO:WAVELLITE|DGRAM:latsyrc|BLOCKED=true');
+  assert.ok(sockRes.boundPorts.some((p) => p.port === 9101 && p.proto === 'tcp' && p.open));
+  assert.ok(sockRes.boundPorts.some((p) => p.port === 9102 && p.proto === 'udp' && p.open));
+  console.log('       Virtual TCP & UDP Loopback OK.');
+
+  // 10. Full In-Process HTTP::Server + HTTP::Client + HTTP::WebSocket Roundtrip
+  console.log('[10/10] Testing in-process HTTP::Server + HTTP::Client + HTTP::WebSocket...');
+  const httpRes = await compileAndRun({
+    'main.cr': `
+      require "http/server"
+      require "http/client"
+      require "http/web_socket"
+      require "json"
+
+      ws_handler = HTTP::WebSocketHandler.new do |ws, ctx|
+        next unless ctx.request.path == "/ws"
+        ws.on_message do |msg|
+          ws.send("WS_OK:#{msg}")
+          ws.close
+        end
+      end
+
+      server = HTTP::Server.new([ws_handler]) do |ctx|
+        ctx.response.content_type = "application/json"
+        ctx.response.print({status: "ok", path: ctx.request.path}.to_json)
+      end
+
+      addr = server.bind_tcp("127.0.0.1", 8189)
+      spawn { server.listen }
+      Fiber.yield
+
+      resp = HTTP::Client.get("http://127.0.0.1:#{addr.port}/mineral")
+
+      ws_got = ""
+      ws = HTTP::WebSocket.new("ws://127.0.0.1:#{addr.port}/ws")
+      ws.on_message { |m| ws_got = m }
+      spawn do
+        Fiber.yield
+        ws.send("opal")
+      end
+      ws.run
+
+      server.close
+      puts "HTTP=#{resp.status_code}:#{resp.body}|#{ws_got}"
+    `,
+  });
+  assert.equal(httpRes.buildRc, 0, 'HTTP/WS build failed: ' + JSON.stringify(httpRes.diags));
+  assert.equal(httpRes.exitCode, 0, 'HTTP/WS stderr: ' + httpRes.stderr);
+  assert.equal(httpRes.stdout.trim(), 'HTTP=200:{"status":"ok","path":"/mineral"}|WS_OK:opal');
+  console.log('        HTTP::Server + HTTP::Client + HTTP::WebSocket OK.');
+
+  console.log('\n✓ ALL 10 WAVELLITE V8 WEBASSEMBLY PIPELINE SPECS PASSED!');
 }
 
 main().catch((err) => {

@@ -3,33 +3,33 @@
 <!-- carbon:badges -->
 [![CI](https://github.com/sol-vin/wavellite/actions/workflows/ci.yml/badge.svg)](https://github.com/sol-vin/wavellite/actions/workflows/ci.yml)
 [![Crystal](https://img.shields.io/badge/crystal-%3E%3D%201.20.0-black.svg)](https://crystal-lang.org)
-[![Version](https://img.shields.io/badge/version-0.1.3-blue.svg)](https://github.com/sol-vin/wavellite/releases)
+[![Version](https://img.shields.io/badge/version-0.1.4-blue.svg)](https://github.com/sol-vin/wavellite/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-Live%20Playground-blue.svg)](https://sol-vin.github.io/wavellite/)
 <!-- /carbon:badges -->
 
-**Wavellite** is a 100% client-side Crystal code playground and multi-file project workspace (inspired by `carc.in`) powered by the **Crystal compiler, LLVM 24 WebAssembly backend, and LLD (`wasm-ld`) compiled directly to WebAssembly**.
+**Wavellite** is a 100% client-side Crystal code playground, interactive TUI terminal, shard workspace, and virtual server sandbox (inspired by `carc.in`) powered by the **Crystal compiler, LLVM 24 WebAssembly backend, LLD (`wasm-ld`), and Binaryen Asyncify compiled directly to WebAssembly**.
 
-The entire site compiles down to static HTML, CSS, JavaScript, and `.wasm` assets hosted directly on **GitHub Pages** at **[sol-vin.github.io/wavellite](https://sol-vin.github.io/wavellite/)**—with **zero backend servers** and **zero runtime calls to any external `crystal` executable**.
+The entire site compiles down to static HTML, CSS, JavaScript, and `.wasm` assets hosted directly on **GitHub Pages** at **[sol-vin.github.io/wavellite](https://sol-vin.github.io/wavellite/)**—with **zero backend servers** and **zero runtime calls to any external `crystal` or `shards` executable**.
 
 ---
 
 ## Key Capabilities
 
-- **True In-Browser Crystal Compilation (`wavellite_compiler.wasm`)** — Runs [`sol-vin/crystal`](https://github.com/sol-vin/crystal) (`wasm32-emscripten`) + LLVM 24 `WebAssembly` code generation + in-process `lld::wasm::link` inside a dedicated Web Worker with an embedded compressed Crystal standard library (`Crystal::VirtualFS`).
-- **Isolated Sandbox Execution (`wavellite_runner.wasm`)** — Runs compiled user programs (`SIDE_MODULE=2`) inside a disposable Web Worker hosting an Emscripten `MAIN_MODULE` runtime with real Boehm GC, PCRE2 regular expressions, Zlib/Gzip compression, virtual MEMFS file I/O, WebAssembly exceptions with call traces, and instant `Worker.terminate()` cancellation for runaway loops.
-- **Native In-WASM Formatting (`Crystal.format`)** — Formats Crystal code in milliseconds directly inside the WebAssembly compiler worker (`Ctrl+Shift+F`).
-- **Syntax-Highlighted Project Workspace** — Vendored zero-CDN CodeMirror 6 editor with Crystal syntax highlighting, multi-file project tabs (`require "./..."` and virtual data files), inline compiler diagnostic squiggles, and clickable error trace frames.
-- **GitHub Pages Streaming & Offline Cache** — Pre-compresses `wavellite_compiler.wasm.gz` (~20 MB over the wire), streams decompression via `DecompressionStream('gzip')`, and persists compiled WebAssembly artifacts in browser `CacheStorage` keyed by SHA-256 hash for sub-200 ms warm boots.
-- **Serverless URL Sharing** — Compresses single-file and multi-file projects directly into shareable `#v1=...` URL hashes via `CompressionStream('deflate-raw')`.
+- **True In-Browser Crystal Compilation (`wavellite_compiler.wasm`)** — Runs [`sol-vin/crystal`](https://github.com/sol-vin/crystal) (`wasm32-emscripten`) + LLVM 24 `WebAssembly` code generation + in-process `lld::wasm::link` + Binaryen (`--spill-pointers` + `--asyncify`) inside a dedicated Web Worker with an embedded compressed Crystal standard library (`Crystal::VirtualFS`).
+- **Interactive `xterm.js` Virtual PTY & `Opal` TUI Support** — Vendored `xterm.js` terminal emulator backed by a `SharedArrayBuffer` virtual PTY (`coi-serviceworker.js`) supporting raw and cooked modes, SGR mouse tracking, 24-bit TrueColor, alternate screen buffers, `ioctl(TIOCGWINSZ)` live split-pane resize, `poll(fd=0)`, and cooperative Crystal `Fiber`s (`spawn`, `Channel`, `sleep`)—running full-screen [`sol-vin/opal`](https://github.com/sol-vin/opal) TEA TUIs live in the browser.
+- **`shard.yml` Editor & Browser-Native Shards Installer** — First-class YAML-highlighted `shard.yml` workspace tab and **📦 Shards** manager that resolves GitHub Crystal shards (and transitive `dependencies:`), caches source trees in **IndexedDB**, and mounts `lib/<shard>/` directly into `CRYSTAL_PATH`.
+- **Hybrid Browser Networking & Live Network Inspector** — Full in-process multi-fiber loopback `TCPServer`, `TCPSocket`, `UDPSocket`, `HTTP::Server`, and `HTTP::WebSocketHandler` testable live from the built-in **🌐 Network** tab (HTTP client with HTML preview, WebSocket console, raw TCP, and UDP datagrams), plus external `HTTP::Client` (`http://` & `https://`) and `HTTP::WebSocket` (`ws://` & `wss://`) browser bridges.
+- **Native In-WASM Formatting & Diagnostics** — Formats Crystal code in milliseconds via `Crystal.format` (`Ctrl+Shift+F`), renders inline CodeMirror 6 diagnostic squiggles, and terminates infinite loops in 0 ms via `Worker.terminate()`.
+- **GitHub Pages Streaming, Offline Cache & URL Sharing** — Streams `wavellite_compiler.wasm.gz` via `DecompressionStream('gzip')` into `CacheStorage` for sub-200 ms warm boots, and encodes multi-file + `shard.yml` workspaces into shareable `#v1=...` URL hashes.
 
 ---
 
 ## Architecture
 
-1. **`src/compiler/wavellite_compiler.cr` + `c_src/lld_bridge.cpp`** — Cross-compiled to `wasm32-unknown-emscripten` and linked against LLVM 24 WebAssembly static archives, `liblldWasm.a`, `libgc.a`, `libpcre2-8.a`, `libz.a`, and embedded `stdlib_vfs_blob.o`.
-2. **`c_src/wavellite_runner.c`** — Prebuilt Emscripten `MAIN_MODULE=1` POSIX/libc execution host that dynamically loads freshly linked user `.wasm` side modules, registers relocated DSO static data roots with Boehm GC, and streams `STDOUT` / `STDERR` (including ANSI colors from `require "colorize"`) back to the browser UI.
-3. **`web/`** — Zero-bundler static HTML/CSS/ESM frontend (`index.html`, `js/app.js`, `js/wavellite_compiler.worker.js`, `js/wavellite_runner.worker.js`, `js/wasm_loader.js`, `js/share.js`, `js/ansi.js`, and vendored `vendor/codemirror.bundle.js`).
+1. **`src/compiler/wavellite_compiler.cr` + `c_src/lld_bridge.cpp`** — Cross-compiled to `wasm32-unknown-emscripten` and linked against LLVM 24 WebAssembly static archives, `liblldWasm.a`, `libgc.a`, `libpcre2-8.a`, `libz.a`, and embedded `stdlib_vfs_blob.o`, paired with vendored Binaryen (`spill-pointers` + `asyncify`) for cooperative Wasm fiber switching.
+2. **`c_src/wavellite_runner.c`** — Prebuilt Emscripten `MAIN_MODULE=1` POSIX/libc execution host that dynamically loads freshly linked user `.wasm` side modules, registers relocated DSO static data roots with Boehm GC, and bridges the `SharedArrayBuffer` virtual PTY, virtual TCP/UDP inspector, and external `XMLHttpRequest` / `WebSocket` APIs.
+3. **`web/`** — Zero-CDN static HTML/CSS/ESM frontend (`index.html`, `coi-serviceworker.js`, `js/app.js`, `js/shards.js`, `js/wavellite_compiler.worker.js`, `js/wavellite_runner.worker.js`, `js/wasm_loader.js`, `js/share.js`, and vendored CodeMirror 6, `xterm.js`, and Binaryen bundles).
 
 ---
 
@@ -50,10 +50,10 @@ bash ./scripts/build.sh
 ### Run Headless Verification Suites
 
 ```bash
-# 1. Headless Node V8 compiler + linker + runner suite (runs with crystal stripped from PATH)
+# 1. Headless Node V8 compiler + linker + Asyncify fibers + PTY + TCP/UDP/HTTP suite (PATH='')
 node ./spec/wasm_pipeline_spec.mjs
 
-# 2. Headless browser E2E static site suite
+# 2. Headless browser E2E static site suite (coi-serviceworker, xterm.js, sol-vin/opal shard TUI, HTTP::Server)
 node ./spec/e2e_browser_spec.mjs
 ```
 

@@ -372,6 +372,11 @@ pre,
   white-space: nowrap;
 }
 
+.panel-tab {
+  padding: 0 7px;
+  gap: 5px;
+}
+
 .file-tab:hover,
 .panel-tab:hover {
   background: var(--bg-hover);
@@ -440,6 +445,317 @@ pre,
   color: #fff;
   font-size: 10.5px;
   font-weight: 700;
+}
+
+.tab-badge.badge-accent {
+  background: var(--accent);
+  color: #031a12;
+}
+
+[data-theme="light"] .tab-badge.badge-accent {
+  color: #ffffff;
+}
+
+.shards-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mini-btn.mini-btn-accent,
+.mini-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.pty-mode-pill {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.pty-mode-pill.pty-raw {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Shards Drawer */
+.shards-drawer {
+  padding: 10px 12px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.shards-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shards-sub {
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.shards-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.shards-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shards-quick-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.shards-quick-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.shard-chip {
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.shard-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.shards-status-line {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.shards-installed-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shard-installed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+}
+
+.shard-ref {
+  color: var(--accent);
+}
+
+/* Interactive xterm.js Host */
+.panel-terminal-body {
+  overflow: hidden;
+  background: var(--bg-terminal);
+  display: flex;
+  flex-direction: column;
+}
+
+.xterm-host {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  padding: 6px 8px;
+  background: var(--bg-terminal);
+  overflow: hidden;
+}
+
+.xterm-host .xterm {
+  height: 100%;
+}
+
+/* Network Inspector Tab */
+.net-panel {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+
+.net-ports-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.net-ports-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.net-ports-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.net-empty-ports {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.net-port-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.net-mode-bar {
+  display: flex;
+  gap: 6px;
+}
+
+.net-mode-btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.net-mode-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.net-subview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+.net-req-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.net-method-select {
+  width: 92px;
+  flex-shrink: 0;
+}
+
+.modal-input.net-port-input {
+  width: 84px;
+  height: 32px;
+  flex: 0 0 84px;
+}
+
+.modal-input.net-path-input {
+  width: auto;
+  flex: 1 1 140px;
+  min-width: 100px;
+  height: 32px;
+}
+
+.net-body-input {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-editor);
+  color: var(--text-primary);
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.net-resp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.net-resp-tabs {
+  display: flex;
+  gap: 5px;
+}
+
+.net-output-pre {
+  flex: 1;
+  min-height: 120px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-terminal);
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}
+
+.net-html-preview {
+  flex: 1;
+  min-height: 140px;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
 }
 
 /* CodeMirror 6 Mount */

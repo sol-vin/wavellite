@@ -31,7 +31,7 @@ files = Dir.glob(crystal_src.to_s.gsub('\\', '/') + "/**/*", follow_symlinks: tr
                      rel == "compiler/crystal/error.cr"
     next false unless allowed_syntax
   end
-  rel.ends_with?(".cr") || rel.ends_with?(".c") || rel.ends_with?(".h") || rel == "VERSION"
+  rel.ends_with?(".cr") || rel.ends_with?(".c") || rel.ends_with?(".h") || rel.ends_with?(".html") || rel.ends_with?(".ecr") || rel == "VERSION"
 end.sort!
 
 File.open(out_zip, "wb") do |io|

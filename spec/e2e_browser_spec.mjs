@@ -2,15 +2,18 @@
 // Headless Chromium / Edge Real-Browser Static Site E2E Verification Spec
 // =============================================================================
 // Uses Node 22/24 built-in WebSocket + Chrome DevTools Protocol (zero npm deps!)
-// to serve `dist/` without COOP/COEP headers (matching GitHub Pages 1-to-1) and
-// test the live browser UI:
-//   1. Streaming `wavellite_compiler.wasm.gz` download + DecompressionStream + CacheStorage
-//   2. CodeMirror 6 Crystal syntax editor + in-WASM `Crystal.format`
-//   3. End-to-end Run (`Crystal::Compiler` -> LLVM 24 -> `wasm-ld` -> Runner Worker)
-//   4. ANSI colored terminal output (`require "colorize"`)
-//   5. Inline CodeMirror diagnostic squiggles on compile errors
-//   6. Instant `Stop` termination of an infinite `while true; end` loop
-//   7. `#v1=<base64url>` DEFLATE URL sharing across fresh page loads
+// to serve `dist/` WITHOUT COOP/COEP headers (matching GitHub Pages 1-to-1) and
+// verify the complete live browser experience:
+//   1. `coi-serviceworker.js` activates `window.crossOriginIsolated === true`
+//      + streaming `wavellite_compiler.wasm.gz` decompression & CacheStorage
+//   2. `xterm.js` terminal ANSI rendering (`Wavellite Tour` + multi-file project)
+//   3. CodeMirror 6 (`Crystal` + `YAML`) + in-WASM `Crystal.format` + squiggles
+//   4. Browser `shard.yml` Shards installer downloading `sol-vin/opal`,
+//      compiling an interactive `Opal::TEA` TUI, responding to live keyboard &
+//      resize events inside `xterm.js`'s alternate screen buffer, and exiting 0!
+//   5. Running a Crystal `HTTP::Server` + `HTTP::WebSocketHandler` on `:8080`
+//      and sending live HTTP & WebSocket traffic from Wavellite's Network tab!
+//   6. Instant `Stop` termination of an infinite loop & `#v1=` URL sharing!
 // =============================================================================
 
 import assert from 'node:assert/strict';
@@ -160,21 +163,31 @@ async function launchCdpBrowser(browserBin, userDataDir) {
     return res.result ? res.result.value : undefined;
   }
 
-  async function waitFor(predicateExpr, timeoutMs = 90000) {
+  async function waitFor(predicateExpr, timeoutMs = 120000) {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
-      const val = await evaluate(predicateExpr);
-      if (val) return val;
+      try {
+        const val = await evaluate(predicateExpr);
+        if (val) return val;
+      } catch (_) {
+        // Ignore transient execution-context resets during coi-serviceworker reload
+      }
       await new Promise((r) => setTimeout(r, 150));
     }
-    const debugState = await evaluate(`({
-      status: document.getElementById('status-text')?.textContent,
-      exit: document.getElementById('run-exit-badge')?.textContent,
-      code: window.__wavelliteApp?.getCode(),
-      busy: window.__wavelliteApp?.getState()?.busyMode,
-      diags: window.__wavelliteApp?.getState()?.diagnostics,
-      term: document.getElementById('terminal-output')?.textContent,
-    })`);
+    let debugState = null;
+    try {
+      debugState = await evaluate(`({
+        coi: window.crossOriginIsolated,
+        status: document.getElementById('status-text')?.textContent,
+        exit: document.getElementById('run-exit-badge')?.textContent,
+        busy: window.__wavelliteApp?.getState()?.busyMode,
+        ptyRaw: window.__wavelliteApp?.getState()?.ptyRaw,
+        ports: Array.from(window.__wavelliteApp?.getState()?.listeningPorts?.keys() || []),
+        shards: window.__wavelliteApp?.getState()?.installedShards,
+        diags: window.__wavelliteApp?.getState()?.diagnostics,
+        term: window.__wavelliteApp?.getTerminalText(),
+      })`);
+    } catch (_) {}
     throw new Error(`Timed out waiting for (${predicateExpr}). Current UI state: ${JSON.stringify(debugState)}`);
   }
 
@@ -199,7 +212,7 @@ async function launchCdpBrowser(browserBin, userDataDir) {
 }
 
 async function main() {
-  console.log('=== Wavellite Real-Browser Static Site E2E Spec ===');
+  console.log('=== Wavellite Real-Browser Static Site E2E Spec (Phase 2) ===');
   const browserBin = findBrowserExecutable();
   console.log(`Using headless browser: ${browserBin}`);
 
@@ -211,34 +224,92 @@ async function main() {
   try {
     cdp = await launchCdpBrowser(browserBin, tmpProfile);
 
-    // 1. Navigate & wait for streaming `.wasm.gz` decompression + compiler ready
-    console.log(`[1/5] Opening ${baseUrl} and waiting for in-browser WASM compiler initialization...`);
+    // 1. Navigate & verify coi-serviceworker cross-origin isolation + compiler boot
+    console.log(`[1/7] Opening ${baseUrl} and verifying coi-serviceworker + WASM compiler boot...`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`window.__wavelliteApp && window.__wavelliteApp.getState().compilerReady === true`, 90000);
-    const statusTxt = await cdp.evaluate(`document.getElementById('status-text').textContent`);
-    assert.match(statusTxt, /Ready/);
-    console.log(`      Compiler worker ready (${statusTxt}).`);
+    await cdp.waitFor(
+      `window.crossOriginIsolated === true && window.__wavelliteApp && window.__wavelliteApp.getState().compilerReady === true`,
+      120000
+    );
+    const coiInfo = await cdp.evaluate(`({ coi: window.crossOriginIsolated, sab: typeof SharedArrayBuffer === 'function', status: document.getElementById('status-text').textContent })`);
+    assert.equal(coiInfo.coi, true, 'Expected coi-serviceworker.js to activate window.crossOriginIsolated');
+    assert.equal(coiInfo.sab, true, 'Expected SharedArrayBuffer to be enabled');
+    assert.match(coiInfo.status, /Ready/);
+    console.log(`      Cross-Origin Isolated (${coiInfo.coi}) & Compiler ready (${coiInfo.status}).`);
 
-    // 2. Run default Wavellite Tour example (`require "colorize"`)
-    console.log('[2/5] Running default Crystal example via UI Run button...');
+    // 2. Run default Wavellite Tour example inside xterm.js (`require "colorize"`)
+    console.log('[2/7] Running Wavellite Tour example inside xterm.js...');
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
     await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Exit 0'`, 90000);
-    const tourOut = await cdp.evaluate(`document.getElementById('terminal-output').textContent`);
-    const hasAnsiSpans = await cdp.evaluate(`document.querySelectorAll('#terminal-output span[style*="color"]').length > 0`);
+    await new Promise((r) => setTimeout(r, 120));
+    const tourOut = await cdp.evaluate(`window.__wavelliteApp.getTerminalText()`);
+    const hasXtermDom = await cdp.evaluate(`Boolean(document.querySelector('#terminal-output .xterm'))`);
+    assert.equal(hasXtermDom, true, 'Expected xterm.js terminal instance mounted in #terminal-output');
     assert.match(tourOut, /Welcome to Wavellite!/);
     assert.match(tourOut, /Mohs 3\.5/);
-    assert.equal(hasAnsiSpans, true, 'Expected ANSI Colorize spans in terminal output');
     await cdp.screenshot('wavellite_tour_output.png');
-    console.log('      Tour example compiled, executed, and rendered ANSI colors in browser.');
+    console.log('      Tour example compiled, executed, and rendered inside xterm.js.');
 
-    // 2b. Quick multi-file project check & screenshot
+    // 2b. Multi-file project check & screenshot
     await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'multifile'; sel.dispatchEvent(new Event('change')); })()`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
-    await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Exit 0' && document.getElementById('terminal-output').textContent.includes('a × b')`, 60000);
+    await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Exit 0' && window.__wavelliteApp.getTerminalText().includes('a × b')`, 60000);
     await cdp.screenshot('wavellite_multifile.png');
 
-    // 3. Test in-WASM Formatter & Syntax Error Squiggles
-    console.log('[3/5] Testing in-WASM Crystal.format and CodeMirror inline error squiggles...');
+    // 3. Test Browser `shard.yml` Shards Installer + Live Interactive `sol-vin/opal` TUI!
+    console.log('[3/7] Testing shard.yml download of sol-vin/opal + live interactive Opal TEA TUI in xterm.js...');
+    await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'opal_tui'; sel.dispatchEvent(new Event('change')); })()`);
+    await cdp.evaluate(`document.getElementById('btn-run').click()`);
+
+    // Wait for Opal shard download -> compilation -> TUI raw mode alternate screen render!
+    await cdp.waitFor(
+      `window.__wavelliteApp.getState().ptyRaw === true && window.__wavelliteApp.getTerminalText().includes('Opal TEA TUI inside Wavellite WebAssembly')`,
+      120000
+    );
+    const installedShards = await cdp.evaluate(`window.__wavelliteApp.getState().installedShards`);
+    assert.ok(Array.isArray(installedShards) && installedShards.some((s) => s.name === 'opal'), 'Expected sol-vin/opal shard installed');
+
+    // Send live keyboard navigation ('j' down to Lapis Lazuli, '+' energy 60 -> 70%) and live terminal resize (104x28)!
+    await cdp.evaluate(`window.__wavelliteApp.resizeTerminal(104, 28)`);
+    await cdp.evaluate(`window.__wavelliteApp.sendTerminalInput('j+')`);
+    await cdp.waitFor(
+      `window.__wavelliteApp.getTerminalText().includes('104x28') && window.__wavelliteApp.getTerminalText().includes('70%') && window.__wavelliteApp.getTerminalText().includes('(Na,Ca)8(AlSiO4)6(S,SO4)2')`,
+      15000
+    );
+    await cdp.screenshot('wavellite_opal_tui.png');
+
+    // Press 'q' to exit Opal TUI cleanly back to normal screen buffer!
+    await cdp.evaluate(`window.__wavelliteApp.sendTerminalInput('q')`);
+    await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Exit 0'`, 15000);
+    await new Promise((r) => setTimeout(r, 120));
+    const afterQuitText = await cdp.evaluate(`window.__wavelliteApp.getTerminalText()`);
+    assert.match(afterQuitText, /Exited Opal TUI cleanly! Final selection: Lapis Lazuli \(Energy 70%\)/);
+    console.log('      sol-vin/opal shard downloaded, compiled, interacted with resize + keyboard, and exited 0!');
+
+    // 4. Test Crystal `HTTP::Server` + Live Network Inspector UI Client!
+    console.log('[4/7] Testing Crystal HTTP::Server + live Network tab HTTP request...');
+    await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'http_ws_server'; sel.dispatchEvent(new Event('change')); })()`);
+    await cdp.evaluate(`document.getElementById('btn-run').click()`);
+    await cdp.waitFor(`document.getElementById('net-badge').textContent === '1'`, 90000);
+
+    await cdp.evaluate(`window.__wavelliteApp.switchPanel('network')`);
+    await cdp.evaluate(`document.getElementById('net-http-path').value = '/api/status'`);
+    const netResp = await cdp.evaluate(`window.__wavelliteApp.sendHttpRequest()`);
+    assert.ok(netResp && netResp.statusCode === 200, 'Expected HTTP 200 from in-WASM Crystal HTTP::Server');
+    const parsedApi = JSON.parse(netResp.bodyText);
+    assert.equal(parsedApi.server, 'Wavellite Crystal HTTP::Server');
+    assert.equal(parsedApi.wasm, true);
+    await new Promise((r) => setTimeout(r, 150));
+    await cdp.screenshot('wavellite_network_server.png');
+
+    // Stop the running HTTP::Server cleanly
+    await cdp.evaluate(`document.getElementById('btn-stop').click()`);
+    await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Terminated'`, 10000);
+    console.log('      In-browser Crystal HTTP::Server + UI Network Client verified (200 OK JSON).');
+
+    // 5. Test in-WASM Formatter & Syntax Error Squiggles
+    console.log('[5/7] Testing in-WASM Crystal.format and CodeMirror inline error squiggles...');
+    await cdp.evaluate(`window.__wavelliteApp.selectTab('main.cr')`);
     await cdp.evaluate(`window.__wavelliteApp.setCode("def add(a,b)\\na+b\\nend\\nputs add(2,3)")`);
     await cdp.evaluate(`document.getElementById('btn-format').click()`);
     await cdp.waitFor(`window.__wavelliteApp.getCode().includes("def add(a, b)\\n  a + b\\nend")`, 15000);
@@ -253,17 +324,17 @@ async function main() {
     await cdp.screenshot('wavellite_diagnostics.png');
     console.log('      Formatter and diagnostic error reporting OK.');
 
-    // 4. Test Instant Stop on Infinite Loop (`while true; end`)
-    console.log('[4/5] Testing instant Stop termination on infinite loop...');
+    // 6. Test Instant Stop on Infinite Loop (`while true; end`)
+    console.log('[6/7] Testing instant Stop termination on infinite loop...');
     await cdp.evaluate(`window.__wavelliteApp.setCode("puts \\"looping\\"\\nSTDOUT.flush\\nwhile true\\nend")`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
-    await cdp.waitFor(`document.getElementById('terminal-output').textContent.includes('looping')`, 60000);
+    await cdp.waitFor(`window.__wavelliteApp.getRawOutput().includes('looping')`, 60000);
     await cdp.evaluate(`document.getElementById('btn-stop').click()`);
     await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Terminated'`, 10000);
     console.log('      Infinite loop terminated cleanly with zero UI freeze.');
 
-    // 5. Test `#v1=` URL Hash Sharing & Warm CacheStorage Reload
-    console.log('[5/5] Testing #v1= compressed URL sharing & warm CacheStorage reload...');
+    // 7. Test `#v1=` URL Hash Sharing & Warm CacheStorage Reload
+    console.log('[7/7] Testing #v1= compressed URL sharing & warm CacheStorage reload...');
     await cdp.evaluate(`window.__wavelliteApp.setCode("puts \\"shared_from_url_#{21 * 2}\\"")`);
     await cdp.evaluate(`document.getElementById('btn-share').click()`);
     const sharedUrl = await cdp.waitFor(`window.location.hash.startsWith('#v1=') ? window.location.href : null`, 10000);
@@ -278,7 +349,7 @@ async function main() {
     assert.match(warmStatus, /Cached WASM|Ready/);
     console.log(`      URL share restored cleanly (warm boot status: "${warmStatus}").`);
 
-    console.log('\n✓ ALL WAVELLITE REAL-BROWSER E2E SPECS PASSED!');
+    console.log('\n✓ ALL 7 WAVELLITE REAL-BROWSER E2E SPECS PASSED!');
   } finally {
     if (cdp) {
       try { cdp.ws.close(); } catch (_) {}
