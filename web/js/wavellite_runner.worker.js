@@ -169,16 +169,63 @@ function mkdirpSync(FS, dirPath) {
   }
 }
 
+async function fetchRunnerAssetWithRetry(url, label) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const r = await fetch(url, {
+        cache: attempt === 1 ? 'default' : 'reload',
+        credentials: 'same-origin',
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' loading ' + label);
+      return new Uint8Array(await r.arrayBuffer());
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 3) {
+        await new Promise(function (res) { setTimeout(res, 300 * attempt); });
+      }
+    }
+  }
+  throw lastErr || new Error('Failed loading ' + label);
+}
+
+async function ensureRunnerFactoryLoaded(baseUrl) {
+  if (runnerScriptLoaded && typeof self.WavelliteRunnerModule === 'function') return;
+  const jsUrl = new URL('wasm/wavellite_runner.js', baseUrl).href;
+  const jsBytes = await fetchRunnerAssetWithRetry(jsUrl, 'wasm/wavellite_runner.js');
+  const jsText = new TextDecoder('utf-8').decode(jsBytes);
+  try {
+    const fn = new Function(
+      jsText +
+        '\nreturn typeof WavelliteRunnerModule !== "undefined" ? WavelliteRunnerModule : self.WavelliteRunnerModule;\n//# sourceURL=' +
+        jsUrl
+    );
+    const factory = fn();
+    if (typeof factory === 'function') {
+      self.WavelliteRunnerModule = factory;
+      runnerScriptLoaded = true;
+      return;
+    }
+  } catch (_) {}
+
+  const blobUrl = URL.createObjectURL(new Blob([jsText], { type: 'application/javascript' }));
+  try {
+    importScripts(blobUrl);
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+  runnerScriptLoaded = true;
+}
+
 async function getRunnerWasmBinary(baseUrl) {
   if (!runnerWasmBinaryPromise) {
-    runnerWasmBinaryPromise = fetch(new URL('wasm/wavellite_runner.wasm', baseUrl).href)
-      .then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status + ' loading wavellite_runner.wasm');
-        return r.arrayBuffer();
-      })
-      .then(function (ab) {
-        return new Uint8Array(ab);
-      });
+    runnerWasmBinaryPromise = fetchRunnerAssetWithRetry(
+      new URL('wasm/wavellite_runner.wasm', baseUrl).href,
+      'wasm/wavellite_runner.wasm'
+    ).catch(function (err) {
+      runnerWasmBinaryPromise = null;
+      throw err;
+    });
   }
   return runnerWasmBinaryPromise;
 }
@@ -188,20 +235,33 @@ self.onmessage = async function (e) {
   if (data.cmd !== 'run') return;
 
   const baseUrl = new URL('../', self.location.href).href;
-  if (!runnerScriptLoaded) {
-    importScripts(new URL('wasm/wavellite_runner.js', baseUrl).href);
-    runnerScriptLoaded = true;
-  }
-
-  const runnerWasm = await getRunnerWasmBinary(baseUrl);
-  const userWasmBytes = new Uint8Array(data.wasmBytes);
-  const dsoMemSize = parseDylink0MemorySize(userWasmBytes);
-
   const encoder = new TextEncoder();
   const outDecoder = new TextDecoder('utf-8');
   const errDecoder = new TextDecoder('utf-8');
   const outBuf = [];
   const errBuf = [];
+
+  try {
+    await ensureRunnerFactoryLoaded(baseUrl);
+    const runnerWasm = await getRunnerWasmBinary(baseUrl);
+  } catch (bootErr) {
+    self.postMessage({
+      type: 'stderr',
+      requestId: data.requestId,
+      text: '\n[Runner Boot Error] ' + (bootErr && bootErr.message ? bootErr.message : String(bootErr)) + '\n',
+    });
+    self.postMessage({
+      type: 'exit',
+      requestId: data.requestId,
+      exitCode: 1,
+      runtimeMs: 0,
+    });
+    return;
+  }
+
+  const runnerWasm = await getRunnerWasmBinary(baseUrl);
+  const userWasmBytes = new Uint8Array(data.wasmBytes);
+  const dsoMemSize = parseDylink0MemorySize(userWasmBytes);
 
   function flushOut(finalFlush) {
     if (outBuf.length > 0 || finalFlush) {

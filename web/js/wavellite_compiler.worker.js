@@ -3,13 +3,14 @@
 // =============================================================================
 // Runs `wavellite_compiler.js` + `wavellite_compiler.wasm` inside an isolated
 // Web Worker. Decompresses `wavellite_compiler.wasm.gz` via DecompressionStream
-// and caches it in CacheStorage on first visit, keeps `/cache/crystal_units`
-// warm across builds, and executes `Crystal::Compiler`, `Crystal.format`, and
+// and caches validated boot assets in CacheStorage on first visit, keeps
+// `/cache/crystal_units` warm across builds, recycles linear memory cleanly
+// above 900 MB, and executes `Crystal::Compiler`, `Crystal.format`, and
 // `lld::wasm::link` 100% client-side with zero external calls.
 // =============================================================================
 'use strict';
 
-const CACHE_NAME = 'wavellite-wasm-v1';
+const CACHE_NAME = 'wavellite-wasm-v2';
 const MAX_REUSE_HEAP_BYTES = 900 * 1024 * 1024;
 
 let compilerModule = null;
@@ -21,6 +22,20 @@ let cachedWasmBytes = null;
 let cachedKitBytes = null;
 let cachedBaseUrl = '';
 let lastCompilerHeapMb = 0;
+
+function sleepMs(ms) {
+  return new Promise(function (resolve) {
+    setTimeout(resolve, ms);
+  });
+}
+
+function formatError(err) {
+  if (!err) return 'Unknown error';
+  if (typeof err === 'string') return err;
+  const name = err.name ? err.name + ': ' : '';
+  const msg = err.message ? err.message : typeof err === 'object' ? JSON.stringify(err) : String(err);
+  return msg.startsWith(err.name || '') ? msg : name + msg;
+}
 
 function getCompilerMemoryBytes(mod) {
   const mem =
@@ -48,8 +63,11 @@ async function getBinaryen(baseUrl) {
   return binaryenPromise;
 }
 
-async function fetchWithProgress(url, expectedBytes, onProgress) {
-  const resp = await fetch(url, { cache: 'no-cache' });
+async function fetchBytesOnce(url, expectedBytes, onProgress, cacheMode) {
+  const resp = await fetch(url, {
+    cache: cacheMode || 'default',
+    credentials: 'same-origin',
+  });
   if (!resp.ok) {
     throw new Error('HTTP ' + resp.status + ' fetching ' + url);
   }
@@ -78,90 +96,263 @@ async function fetchWithProgress(url, expectedBytes, onProgress) {
   return out;
 }
 
+async function fetchBytesWithRetry(url, opts) {
+  const options = opts || {};
+  const attempts = options.attempts || 3;
+  const label = options.label || url;
+  let lastErr = null;
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const cacheMode = attempt === 1 ? options.cache || 'default' : 'reload';
+      return await fetchBytesOnce(url, options.expectedBytes || 0, options.onProgress, cacheMode);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < attempts) {
+        await sleepMs(350 * attempt);
+      }
+    }
+  }
+  throw new Error('Failed loading ' + label + ' (' + formatError(lastErr) + ')');
+}
+
 async function gunzipIfNeeded(bytes) {
   if (bytes.byteLength >= 4 && bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d) {
     return bytes;
   }
+  if (bytes.byteLength < 18 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+    throw new Error('Invalid gzip header on compiler WebAssembly archive (' + bytes.byteLength + ' bytes)');
+  }
   const ds = new DecompressionStream('gzip');
   const writer = ds.writable.getWriter();
-  writer.write(bytes);
-  writer.close();
+  writer
+    .write(bytes)
+    .then(function () {
+      return writer.close();
+    })
+    .catch(function () {});
   return new Uint8Array(await new Response(ds.readable).arrayBuffer());
 }
 
-async function loadCompilerWasmBinary() {
-  const baseUrl = new URL('../', self.location.href).href;
-  let manifest = { sha256: 'dev', rawBytes: 0, gzBytes: 0, hasGzip: true };
+function isValidCompilerWasm(bytes, expectedRawBytes) {
+  if (!bytes || bytes.byteLength < 1024) return false;
+  if (bytes[0] !== 0x00 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d) return false;
+  if (expectedRawBytes && expectedRawBytes > 0 && bytes.byteLength !== expectedRawBytes) return false;
   try {
-    const mResp = await fetch(new URL('wasm/wasm_manifest.json', baseUrl).href, { cache: 'no-store' });
-    if (mResp.ok) {
-      manifest = Object.assign(manifest, await mResp.json());
+    return WebAssembly.validate(bytes);
+  } catch (_) {
+    return false;
+  }
+}
+
+function evaluateEmscriptenFactory(jsText, globalName, sourceUrl) {
+  if (typeof self[globalName] === 'function') {
+    return self[globalName];
+  }
+  try {
+    const fn = new Function(
+      jsText +
+        '\nreturn typeof ' +
+        globalName +
+        ' !== "undefined" ? ' +
+        globalName +
+        ' : self.' +
+        globalName +
+        ';\n//# sourceURL=' +
+        sourceUrl
+    );
+    const factory = fn();
+    if (typeof factory === 'function') {
+      self[globalName] = factory;
+      return factory;
     }
   } catch (_) {}
 
-  const cacheKeyUrl = new URL('/__wavellite_cache__/compiler-' + manifest.sha256 + '.wasm', baseUrl).href;
-  const canCache = typeof caches !== 'undefined' && manifest.sha256 && manifest.sha256 !== 'dev';
+  // Fallback to same-origin Blob importScripts if Function evaluation is restricted by browser policy
+  const blobUrl = URL.createObjectURL(new Blob([jsText], { type: 'application/javascript' }));
+  try {
+    importScripts(blobUrl);
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+  if (typeof self[globalName] !== 'function') {
+    throw new Error('Emscripten module factory ' + globalName + ' did not initialize');
+  }
+  return self[globalName];
+}
 
-  if (canCache) {
+async function loadCachedOrFetchBytes(cache, cacheKeyUrl, fetchFn, validatorFn) {
+  if (cache && cacheKeyUrl) {
     try {
-      const cache = await caches.open(CACHE_NAME);
       const hit = await cache.match(cacheKeyUrl);
       if (hit) {
-        self.postMessage({ type: 'boot-status', text: 'Loading cached WebAssembly compiler...', percent: 95 });
-        const ab = await hit.arrayBuffer();
-        if (ab.byteLength > 1024 && new Uint8Array(ab, 0, 4)[0] === 0x00) {
-          return { wasmBytes: new Uint8Array(ab), manifest, fromCache: true };
+        const bytes = new Uint8Array(await hit.arrayBuffer());
+        if (!validatorFn || validatorFn(bytes)) {
+          return { bytes: bytes, fromCache: true };
         }
+        await cache.delete(cacheKeyUrl);
       }
     } catch (_) {}
   }
 
-  let rawBytes = null;
-  if (manifest.hasGzip !== false) {
-    try {
-      const gzUrl = new URL('wasm/wavellite_compiler.wasm.gz', baseUrl).href;
-      const gzData = await fetchWithProgress(gzUrl, manifest.gzBytes, function (loaded, total) {
-        const pct = total > 0 ? Math.min(92, Math.round((loaded / total) * 92)) : 50;
-        const mb = (loaded / (1024 * 1024)).toFixed(1);
-        const totMb = total > 0 ? ' / ' + (total / (1024 * 1024)).toFixed(1) + ' MB' : ' MB';
-        self.postMessage({ type: 'boot-status', text: 'Downloading compiler (' + mb + totMb + ')...', percent: pct });
-      });
-      self.postMessage({ type: 'boot-status', text: 'Decompressing LLVM 24 + Crystal WebAssembly...', percent: 95 });
-      rawBytes = await gunzipIfNeeded(gzData);
-    } catch (_) {
-      rawBytes = null;
-    }
+  const freshBytes = await fetchFn();
+  if (validatorFn && !validatorFn(freshBytes)) {
+    throw new Error('Downloaded binary failed integrity validation');
   }
 
-  if (!rawBytes) {
-    const rawUrl = new URL('wasm/wavellite_compiler.wasm', baseUrl).href;
-    rawBytes = await fetchWithProgress(rawUrl, manifest.rawBytes, function (loaded, total) {
-      const pct = total > 0 ? Math.min(95, Math.round((loaded / total) * 95)) : 50;
-      const mb = (loaded / (1024 * 1024)).toFixed(1);
-      self.postMessage({ type: 'boot-status', text: 'Downloading compiler (' + mb + ' MB)...', percent: pct });
-    });
-  }
-
-  if (canCache && rawBytes && rawBytes.byteLength > 1024) {
+  if (cache && cacheKeyUrl) {
     try {
-      const cache = await caches.open(CACHE_NAME);
-      const keys = await cache.keys();
-      for (const req of keys) {
-        if (req.url !== cacheKeyUrl && req.url.includes('/__wavellite_cache__/compiler-')) {
-          await cache.delete(req);
-        }
-      }
       await cache.put(
         cacheKeyUrl,
-        new Response(rawBytes.slice(0), {
+        new Response(freshBytes.slice(0), {
           status: 200,
-          headers: { 'Content-Type': 'application/wasm' },
+          headers: { 'Content-Type': 'application/octet-stream' },
         })
       );
     } catch (_) {}
   }
 
-  return { wasmBytes: rawBytes, manifest, fromCache: false };
+  return { bytes: freshBytes, fromCache: false };
+}
+
+async function loadCompilerAssets(baseUrl) {
+  let manifest = { sha256: 'dev', rawBytes: 0, gzBytes: 0, hasGzip: true, hasRaw: false };
+  try {
+    const mBytes = await fetchBytesWithRetry(new URL('wasm/wasm_manifest.json', baseUrl).href, {
+      label: 'wasm/wasm_manifest.json',
+      cache: 'no-cache',
+      attempts: 2,
+    });
+    const parsed = JSON.parse(new TextDecoder('utf-8').decode(mBytes));
+    manifest = Object.assign(manifest, parsed);
+  } catch (_) {}
+
+  const hasVersion = Boolean(manifest.sha256 && manifest.sha256 !== 'dev');
+  let cache = null;
+  if (typeof caches !== 'undefined' && hasVersion) {
+    try {
+      cache = await caches.open(CACHE_NAME);
+      // Clean up legacy cache bucket if present
+      caches.delete('wavellite-wasm-v1').catch(function () {});
+    } catch (_) {
+      cache = null;
+    }
+  }
+
+  const tag = manifest.sha256 || 'dev';
+  const wasmCacheUrl = cache ? new URL('__wavellite_cache__/compiler-' + tag + '.wasm', baseUrl).href : '';
+  const kitCacheUrl = cache ? new URL('__wavellite_cache__/kit-' + tag + '.zip', baseUrl).href : '';
+  const jsCacheUrl = cache ? new URL('__wavellite_cache__/compiler-' + tag + '.js', baseUrl).href : '';
+
+  if (cache) {
+    try {
+      const keys = await cache.keys();
+      const keep = new Set([wasmCacheUrl, kitCacheUrl, jsCacheUrl]);
+      for (const req of keys) {
+        if (!keep.has(req.url) && req.url.includes('/__wavellite_cache__/')) {
+          await cache.delete(req);
+        }
+      }
+    } catch (_) {}
+  }
+
+  const downloadAndValidateWasm = async function () {
+    let lastGzErr = null;
+    if (manifest.hasGzip !== false) {
+      const gzUrl = new URL('wasm/wavellite_compiler.wasm.gz', baseUrl).href;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          const gzData = await fetchBytesOnce(
+            gzUrl,
+            manifest.gzBytes,
+            function (loaded, total) {
+              const pct = total > 0 ? Math.min(92, Math.round((loaded / total) * 92)) : 50;
+              const mb = (loaded / (1024 * 1024)).toFixed(1);
+              const totMb = total > 0 ? ' / ' + (total / (1024 * 1024)).toFixed(1) + ' MB' : ' MB';
+              self.postMessage({
+                type: 'boot-status',
+                text: 'Downloading compiler (' + mb + totMb + ')...',
+                percent: pct,
+              });
+            },
+            attempt === 1 ? 'default' : 'reload'
+          );
+          self.postMessage({ type: 'boot-status', text: 'Decompressing LLVM 24 + Crystal WebAssembly...', percent: 95 });
+          const raw = await gunzipIfNeeded(gzData);
+          if (!isValidCompilerWasm(raw, manifest.rawBytes)) {
+            throw new Error('Decompressed WebAssembly binary is incomplete or corrupted (' + raw.byteLength + ' bytes)');
+          }
+          return raw;
+        } catch (err) {
+          lastGzErr = err;
+          if (attempt < 3) {
+            await sleepMs(400 * attempt);
+          }
+        }
+      }
+      if (!manifest.hasRaw) {
+        throw new Error('Failed loading wasm/wavellite_compiler.wasm.gz (' + formatError(lastGzErr) + ')');
+      }
+    }
+
+    const rawUrl = new URL('wasm/wavellite_compiler.wasm', baseUrl).href;
+    return await fetchBytesWithRetry(rawUrl, {
+      label: 'wasm/wavellite_compiler.wasm',
+      expectedBytes: manifest.rawBytes,
+      onProgress: function (loaded, total) {
+        const pct = total > 0 ? Math.min(95, Math.round((loaded / total) * 95)) : 50;
+        const mb = (loaded / (1024 * 1024)).toFixed(1);
+        self.postMessage({ type: 'boot-status', text: 'Downloading compiler (' + mb + ' MB)...', percent: pct });
+      },
+    });
+  };
+
+  if (cache && wasmCacheUrl) {
+    try {
+      const hit = await cache.match(wasmCacheUrl);
+      if (hit) {
+        self.postMessage({ type: 'boot-status', text: 'Loading cached WebAssembly compiler...', percent: 95 });
+      }
+    } catch (_) {}
+  }
+
+  const [wasmRes, kitRes, jsRes] = await Promise.all([
+    loadCachedOrFetchBytes(cache, wasmCacheUrl, downloadAndValidateWasm, function (b) {
+      return isValidCompilerWasm(b, manifest.rawBytes);
+    }),
+    loadCachedOrFetchBytes(
+      cache,
+      kitCacheUrl,
+      function () {
+        return fetchBytesWithRetry(new URL('wasm/web_link_kit.zip', baseUrl).href, {
+          label: 'wasm/web_link_kit.zip',
+        });
+      },
+      function (b) {
+        return b && b.byteLength > 22 && b[0] === 0x50 && b[1] === 0x4b;
+      }
+    ),
+    loadCachedOrFetchBytes(
+      cache,
+      jsCacheUrl,
+      function () {
+        return fetchBytesWithRetry(new URL('wasm/wavellite_compiler.js', baseUrl).href, {
+          label: 'wasm/wavellite_compiler.js',
+        });
+      },
+      function (b) {
+        return b && b.byteLength > 1024;
+      }
+    ),
+  ]);
+
+  return {
+    wasmBytes: wasmRes.bytes,
+    kitBytes: kitRes.bytes,
+    compilerJsText: new TextDecoder('utf-8').decode(jsRes.bytes),
+    manifest: manifest,
+    fromCache: wasmRes.fromCache,
+  };
 }
 
 async function extractZipToMemFS(FS, zipBytes, destRoot) {
@@ -208,8 +399,12 @@ async function extractZipToMemFS(FS, zipBytes, destRoot) {
     } else if (method === 8) {
       const ds = new DecompressionStream('deflate-raw');
       const writer = ds.writable.getWriter();
-      writer.write(compSlice);
-      writer.close();
+      writer
+        .write(compSlice)
+        .then(function () {
+          return writer.close();
+        })
+        .catch(function () {});
       fileBytes = new Uint8Array(await new Response(ds.readable).arrayBuffer());
     } else {
       throw new Error('Unsupported ZIP compression method ' + method);
@@ -279,21 +474,15 @@ async function ensureInitialized() {
     };
 
     const baseUrl = new URL('../', self.location.href).href;
-    const [{ wasmBytes, manifest, fromCache }, kitResp] = await Promise.all([
-      loadCompilerWasmBinary(),
-      fetch(new URL('wasm/web_link_kit.zip', baseUrl).href),
-    ]);
-    if (!kitResp.ok) {
-      throw new Error('Failed to fetch wasm/web_link_kit.zip (' + kitResp.status + ')');
-    }
-    const kitBytes = new Uint8Array(await kitResp.arrayBuffer());
+    const { wasmBytes, kitBytes, compilerJsText, manifest, fromCache } = await loadCompilerAssets(baseUrl);
 
     cachedBaseUrl = baseUrl;
     cachedWasmBytes = wasmBytes;
     cachedKitBytes = kitBytes;
 
     self.postMessage({ type: 'boot-status', text: 'Instantiating compiler runtime...', percent: 98 });
-    importScripts(new URL('wasm/wavellite_compiler.js', baseUrl).href);
+    const compilerJsUrl = new URL('wasm/wavellite_compiler.js', baseUrl).href;
+    evaluateEmscriptenFactory(compilerJsText, 'WavelliteCompilerModule', compilerJsUrl);
 
     compilerModule = await instantiateFreshCompiler(true);
 
@@ -364,9 +553,10 @@ self.onmessage = async function (e) {
       await ensureInitialized();
     } catch (err) {
       initPromise = null;
+      compilerModule = null;
       self.postMessage({
         type: 'boot-error',
-        message: err && err.message ? err.message : String(err),
+        message: formatError(err),
       });
     }
     return;
@@ -393,7 +583,7 @@ self.onmessage = async function (e) {
         requestId: data.requestId,
         result: {
           ok: false,
-          message: err && err.message ? err.message : String(err),
+          message: formatError(err),
           line: 1,
           column: 1,
         },
@@ -496,7 +686,7 @@ self.onmessage = async function (e) {
       }
     } catch (err) {
       compilerModule = null;
-      const errMsg = err && err.message ? err.message : typeof err === 'object' ? JSON.stringify(err) : String(err);
+      const errMsg = formatError(err);
       self.postMessage({
         type: 'diag',
         diagJson: JSON.stringify({

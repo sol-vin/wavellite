@@ -1340,25 +1340,75 @@ function renderStagesPanel() {
 // -----------------------------------------------------------------------------
 // Compiler & Runner WebAssembly Workers
 // -----------------------------------------------------------------------------
+let compilerBootRetried = false;
+let compilerBootFailed = false;
+
+function handleCompilerWorkerFailure(errMessage) {
+  if (window.__wavelliteReloading) return;
+
+  if (!compilerBootRetried && !state.busyMode) {
+    compilerBootRetried = true;
+    try {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistration().then((r) => {
+          try { if (r) r.update(); } catch (_) {}
+        }).catch(() => {});
+      }
+    } catch (_) {}
+    if (compilerWorker) {
+      try { compilerWorker.terminate(); } catch (_) {}
+      compilerWorker = null;
+    }
+    state.compilerReady = false;
+    setStatus('booting', 'Reconnecting WASM compiler…');
+    setTimeout(() => {
+      if (!window.__wavelliteReloading) {
+        ensureCompilerWorker();
+      }
+    }, 500);
+    return;
+  }
+
+  compilerBootFailed = true;
+  if (state.busyMode === 'compiling' || state.busyMode === 'formatting') {
+    setBusy(null);
+  }
+  setStatus('error', 'Compiler boot failed');
+  el.progressStrip.classList.add('hidden');
+  writeTerminal(`\r\n[Compiler Boot Error] ${errMessage} (click [ RUN ] to retry)\r\n`, 'stderr');
+}
+
 function ensureCompilerWorker() {
+  if (compilerWorker && compilerBootFailed) {
+    try { compilerWorker.terminate(); } catch (_) {}
+    compilerWorker = null;
+    compilerBootFailed = false;
+  }
   if (compilerWorker) return compilerWorker;
   compilerWorker = new Worker('./js/wavellite_compiler.worker.js');
   state.compilerReady = false;
+  compilerBootFailed = false;
+
+  compilerWorker.onerror = (errEv) => {
+    const detail = (errEv && errEv.message) ? errEv.message : 'Failed loading compiler Web Worker script';
+    handleCompilerWorkerFailure(detail);
+  };
 
   compilerWorker.onmessage = (e) => {
     const msg = e.data || {};
     if (msg.type === 'boot-status') {
+      if (window.__wavelliteReloading) return;
       setStatus('booting', msg.text);
       el.progressStrip.classList.remove('hidden');
       el.progressStageLabel.textContent = msg.text;
       el.progressHeapLabel.textContent = `${msg.percent || 0}%`;
       el.progressBarFill.style.width = `${msg.percent || 0}%`;
     } else if (msg.type === 'boot-error') {
-      setStatus('error', 'Compiler boot failed');
-      el.progressStrip.classList.add('hidden');
-      writeTerminal(`\r\n[Compiler Boot Error] ${msg.message}\r\n`, 'stderr');
+      handleCompilerWorkerFailure(msg.message || 'Unknown boot error');
     } else if (msg.type === 'ready') {
       state.compilerReady = true;
+      compilerBootFailed = false;
+      compilerBootRetried = false;
       if (msg.versionBanner) {
         el.versionLabel.textContent = msg.versionBanner;
       }
