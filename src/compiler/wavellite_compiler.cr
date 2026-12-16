@@ -1095,6 +1095,7 @@ module WavelliteEmbeddedCompiler
 
         protected def initialize(@family : Family, @type : Type, @protocol : Protocol, ip : ::Socket::IPAddress)
           @size = ip.size
+          @addr = uninitialized LibC::SockaddrIn6
           @wavellite_ip = ip
           @ip_address = ip
         end
