@@ -1,4 +1,25 @@
 # CARBON CHANGELOG
+## [0.1.14] - 2026-12-15
+### ✨ Features & Improvements
+- ✦ initial client-side Crystal WebAssembly playground, toolchain, and CI ([`cfec6c2`](https://github.com/sol-vin/wavellite/commit/cfec6c2))
+- ✦ add xterm.js PTY with Opal TUI support, browser Shards installer, and virtual TCP/UDP/HTTP/WS networking ([`f035214`](https://github.com/sol-vin/wavellite/commit/f035214))
+- ✦ **[UI]** adopt sol.vin minimalist terminal-window layout, 102-palette swapper, and SVG chrome ([`3c86720`](https://github.com/sol-vin/wavellite/commit/3c86720))
+- ✦ add 32 categorized Crystal feature examples, catalog modal, libyaml support, and compiler heap recycling ([`8783615`](https://github.com/sol-vin/wavellite/commit/8783615))
+- ✦ **[UI]** fix virtual port GUI & run/stop state machine, expand catalog to 40 Crystal examples, and verify all 40 via CDP ([`bb903ab`](https://github.com/sol-vin/wavellite/commit/bb903ab))
+- ✦ **[EXAMPLES]** expand catalog to 60 tiered Crystal workspaces and build two-pane #tag explorer UI ([`516874b`](https://github.com/sol-vin/wavellite/commit/516874b))
+- ✦ **[EXAMPLES]** add dedicated Macros & DSLs track, Lapis engine DSLs, FSMs, and custom builders (80 examples) ([`bba2d32`](https://github.com/sol-vin/wavellite/commit/bba2d32))
+
+### 🐛 Bug Fixes
+- ✓ **[CI]** ignore emsdk-cache for Carbon audit, fix toolchain-sdk expression, and cache Crystal binary in release ([`53f72ff`](https://github.com/sol-vin/wavellite/commit/53f72ff))
+- ✓ **[CI]** pass CMAKE_POLICY_VERSION_MINIMUM=3.5 for libyaml under CMake 4 ([`a765e07`](https://github.com/sol-vin/wavellite/commit/a765e07))
+- ✓ **[CI]** clone libyaml 0.2.5 git tag so CMake config templates are present ([`0bc9847`](https://github.com/sol-vin/wavellite/commit/0bc9847))
+- ✓ **[BOOT]** scope COI ServiceWorker to documents/workers, eliminate Worker importScripts, and validate/retry WASM boot assets ([`c75d71b`](https://github.com/sol-vin/wavellite/commit/c75d71b))
+- ✓ **[COMPILER]** drop removed LibLLVM::IS_LT_150 guard for sol-vin/crystal 1.23+ ([`f22b9f5`](https://github.com/sol-vin/wavellite/commit/f22b9f5))
+
+### 🛠️ Chores & Tooling
+- • **[REPO]** enforce LF line endings via .gitattributes and harden CI Carbon audit ([`0e96468`](https://github.com/sol-vin/wavellite/commit/0e96468))
+
+---
 ## [0.1.13] - 2026-12-15
 ### ✨ Features & Improvements
 - ✦ initial client-side Crystal WebAssembly playground, toolchain, and CI ([`cfec6c2`](https://github.com/sol-vin/wavellite/commit/cfec6c2))

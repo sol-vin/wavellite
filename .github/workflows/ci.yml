@@ -63,6 +63,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list* 2>/dev/null || true
           sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|http://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
           CODENAME=$(lsb_release -cs 2>/dev/null || echo "noble")
           if ! command -v llvm-config-24 >/dev/null 2>&1; then
@@ -122,6 +123,7 @@ jobs:
                  --repo "${{ steps.meta.outputs.sdk_repo }}" \
                  --pattern "$CR_ASSET" \
                  --dir "$RUNNER_TEMP" --clobber 2>/dev/null; then
+              rm -rf "$CACHE_DIR/src" "$CACHE_DIR/crystal" "$CACHE_DIR/.commit_sha"
               tar -C "$CACHE_DIR" -I zstd -xf "$RUNNER_TEMP/$CR_ASSET"
               chmod +x "$CACHE_DIR/crystal"
               rm -f "$RUNNER_TEMP/$CR_ASSET"
