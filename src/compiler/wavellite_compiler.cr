@@ -676,21 +676,23 @@ module WavelliteEmbeddedCompiler
           break unless event
 
           fiber = event.value.fiber
-          case event.value.type
-          in .select_timeout?
-            next unless select_action = event.value.timeout_select_action
-            next unless select_action.time_expired?
-            event.value.wake_at = nil
-          {% if Event::Type.has_constant?("Timeout") %}
-          in .timeout?
-            next unless fiber.try_cancel?(event.value.cancelation_token)
-            event.value.timed_out!
-            event.value.wake_at = nil
+          {% begin %}
+            case event.value.type
+            in .select_timeout?
+              next unless select_action = event.value.timeout_select_action
+              next unless select_action.time_expired?
+              event.value.wake_at = nil
+            {% if Event::Type.has_constant?("Timeout") %}
+            in .timeout?
+              next unless fiber.try_cancel?(event.value.cancelation_token)
+              event.value.timed_out!
+              event.value.wake_at = nil
+            {% end %}
+            in .sleep?, .resume?
+              event.value.timed_out!
+              event.value.wake_at = nil
+            end
           {% end %}
-          in .sleep?, .resume?
-            event.value.timed_out!
-            event.value.wake_at = nil
-          end
 
           yield fiber
         end
