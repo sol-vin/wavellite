@@ -758,9 +758,9 @@ async function main() {
   // 11. Compile & Execute EVERY Deterministic Built-In Example in `web/js/examples.js`!
   const tierIds = new Set(EXAMPLE_TIERS.map((t) => t.id));
   const catMap = new Map(EXAMPLE_CATEGORIES.map((c) => [c.id, c]));
-  assert.equal(EXAMPLE_TIERS.length, 3, 'Expected 3 example tiers (basic, advanced, programs)');
-  assert.equal(EXAMPLE_CATEGORIES.length, 12, 'Expected 12 example categories');
-  assert.equal(EXAMPLES.length, 60, `Expected 60 examples, got ${EXAMPLES.length}`);
+  assert.equal(EXAMPLE_TIERS.length, 4, 'Expected 4 example tiers (basic, advanced, macros_dsl, programs)');
+  assert.equal(EXAMPLE_CATEGORIES.length, 15, 'Expected 15 example categories');
+  assert.equal(EXAMPLES.length, 80, `Expected 80 examples, got ${EXAMPLES.length}`);
   for (const cat of EXAMPLE_CATEGORIES) {
     assert.ok(tierIds.has(cat.tier), `Category '${cat.id}' has unknown tier '${cat.tier}'`);
   }

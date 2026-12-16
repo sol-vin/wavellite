@@ -1564,7 +1564,7 @@ h1.window-title,
  * ============================================================================ */
 .examples-catalog-window {
   width: 96%;
-  max-width: 1180px;
+  max-width: 1240px;
   height: 86vh;
   max-height: 88vh;
   display: flex;
@@ -1593,20 +1593,21 @@ h1.window-title,
 .examples-tier-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.36rem;
 }
 
 .example-tier-tab {
   display: inline-flex;
   align-items: center;
-  gap: 0.38rem;
-  padding: 0.32rem 0.72rem;
+  gap: 0.3rem;
+  padding: 0.28rem 0.56rem;
   border: 1px solid var(--border-color);
   background: var(--bg-color);
   color: var(--text-color);
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: 2px 2px 0px var(--shadow-color);
   transition: all 0.12s ease;
@@ -1961,6 +1962,13 @@ h1.window-title,
   background: color-mix(in srgb, var(--accent-color) 16%, var(--bg-window));
   color: var(--text-color);
   border-color: var(--accent-color);
+}
+
+.example-tier-pill.tier-macros_dsl {
+  background: color-mix(in srgb, var(--accent-secondary, var(--accent-color)) 24%, var(--bg-window));
+  color: var(--text-color);
+  border-color: var(--border-active);
+  box-shadow: 1px 1px 0px var(--accent-color);
 }
 
 .example-tier-pill.tier-programs {

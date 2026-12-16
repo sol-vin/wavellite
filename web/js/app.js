@@ -2225,10 +2225,13 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-// Two-Pane Tiered Examples Explorer (Basic / Advanced / Whole Programs + #Tag Cloud)
+// Two-Pane Tiered Examples Explorer (Basic / Advanced / Macros & DSLs / Whole Programs + #Tag Cloud)
 function initExamplesCatalog() {
   if (el.btnExamplesLabel) {
     el.btnExamplesLabel.textContent = `[ EXAMPLES (${EXAMPLES.length}) ]`;
+  }
+  if (el.examplesSearchInput) {
+    el.examplesSearchInput.placeholder = `Search ${EXAMPLES.length} examples by title, Crystal feature, macro/DSL pattern, stdlib module, or #tag…`;
   }
 
   const tierById = new Map(EXAMPLE_TIERS.map((t) => [t.id, t]));
@@ -2415,7 +2418,13 @@ function initExamplesCatalog() {
     }
 
     const tierBadgeLabel =
-      ex.tier === 'programs' ? 'PROGRAM' : ex.tier === 'advanced' ? 'ADVANCED' : 'BASIC';
+      ex.tier === 'programs'
+        ? 'PROGRAM'
+        : ex.tier === 'macros_dsl'
+          ? 'MACROS & DSL'
+          : ex.tier === 'advanced'
+            ? 'ADVANCED'
+            : 'BASIC';
     const catShort = catObj ? (catObj.shortLabel || catObj.label).toUpperCase() : '';
 
     const card = document.createElement('article');
@@ -2681,7 +2690,7 @@ function initExamplesCatalog() {
           ? `<strong>[${t.code} // ${escapeHtml(t.label)}]</strong> — ${escapeHtml(t.desc)}`
           : '';
       } else {
-        scopeDesc = `Showing <strong>${filtered.length}</strong> of <strong>${EXAMPLES.length}</strong> verified Crystal WebAssembly workspaces across 3 tracks &amp; ${EXAMPLE_CATEGORIES.length} categories.`;
+        scopeDesc = `Showing <strong>${filtered.length}</strong> of <strong>${EXAMPLES.length}</strong> verified Crystal WebAssembly workspaces across ${EXAMPLE_TIERS.length} tracks &amp; ${EXAMPLE_CATEGORIES.length} categories.`;
       }
 
       el.examplesCategoryDesc.innerHTML = '';
@@ -2702,7 +2711,7 @@ function initExamplesCatalog() {
         const clearBtn = document.createElement('button');
         clearBtn.type = 'button';
         clearBtn.className = 'export-btn mini-btn';
-        clearBtn.textContent = '[ SHOW ALL 60 ]';
+        clearBtn.textContent = `[ SHOW ALL ${EXAMPLES.length} ]`;
         clearBtn.addEventListener('click', resetAllFilters);
         rightWrap.appendChild(clearBtn);
         el.examplesCategoryDesc.appendChild(rightWrap);

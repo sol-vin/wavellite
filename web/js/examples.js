@@ -1,10 +1,11 @@
 // =============================================================================
-// Curated Tiered Crystal Feature Catalog & Whole-Program Workspaces (60 Items)
+// Curated Tiered Crystal Feature Catalog & Whole-Program Workspaces (80 Items)
 // =============================================================================
-// Organized across 3 progressive tiers and 12 dedicated categories:
+// Organized across 4 progressive tracks and 15 dedicated categories:
 //   01 // BASIC & FUNDAMENTALS (16 examples across 4 categories)
-//   02 // ADVANCED & STDLIB    (30 examples across 5 categories)
-//   03 // WHOLE PROGRAMS       (14 examples across 3 categories)
+//   02 // ADVANCED & STDLIB    (25 examples across 4 categories)
+//   03 // MACROS & DSLS        (24 examples across 4 categories)
+//   04 // WHOLE PROGRAMS       (15 examples across 3 categories)
 // =============================================================================
 
 export const EXAMPLE_TIERS = [
@@ -21,16 +22,24 @@ export const EXAMPLE_TIERS = [
     code: '02',
     shortLabel: 'ADVANCED',
     label: 'Advanced & Stdlib',
+    icon: 'shield-halved',
+    desc: 'Deep dives into union flow-typing, algebraic generics, cooperative fibers, stdlib modules, serialization, and low-level C ABI.',
+  },
+  {
+    id: 'macros_dsl',
+    code: '03',
+    shortLabel: 'MACROS & DSL',
+    label: 'Macros & DSLs',
     icon: 'wand-magic-sparkles',
-    desc: 'Deep dives into union flow-typing, generics, compile-time macros & AST, cooperative fibers, stdlib modules, and low-level C ABI.',
+    desc: 'Compile-time metaprogramming, hygienic AST rewriting, multi-level macro nesting, Lapis engine DSLs, dual-paradigm FSMs, and custom builders.',
   },
   {
     id: 'programs',
-    code: '03',
+    code: '04',
     shortLabel: 'PROGRAMS',
     label: 'Whole Programs & Apps',
     icon: 'rocket',
-    desc: 'Complete multi-file applications, bytecode VMs, query engines, ANSI visual simulations, virtual servers, and shard-powered TUIs.',
+    desc: 'Complete multi-file applications, Lapis combat engines, bytecode VMs, query engines, ANSI visual simulations, virtual servers, and TUIs.',
   },
 ];
 
@@ -69,7 +78,7 @@ export const EXAMPLE_CATEGORIES = [
     desc: 'Classes & properties, stack-allocated value structs, enums, mixin modules, and everyday file + JSON I/O.',
   },
 
-  // --- 02 // ADVANCED & STDLIB (5 categories) ---
+  // --- 02 // ADVANCED & STDLIB (4 categories) ---
   {
     id: 'adv_types',
     tier: 'advanced',
@@ -77,14 +86,6 @@ export const EXAMPLE_CATEGORIES = [
     shortLabel: 'Types & Generics',
     icon: 'shield-halved',
     desc: 'Compile-time union narrowing, algebraic generics, bitwise @[Flags] enums, delegation, phantom units, and Wasm EH.',
-  },
-  {
-    id: 'adv_meta',
-    tier: 'advanced',
-    label: 'Macros, Annotations, ECR & AST',
-    shortLabel: 'Macros & AST',
-    icon: 'wand-magic-sparkles',
-    desc: 'Compile-time macro codegen, @[Annotation] reflection, inherited/method_missing hooks, ECR templates, and Crystal::Parser.',
   },
   {
     id: 'adv_concurrency',
@@ -111,14 +112,48 @@ export const EXAMPLE_CATEGORIES = [
     desc: 'Raw Pointers, Bytes/Slices, StaticArray, IO::ByteFormat, LLVM bit intrinsics, LibC qsort callbacks, and Box(T) trampolines.',
   },
 
-  // --- 03 // WHOLE PROGRAMS & APPS (3 categories) ---
+  // --- 03 // MACROS & DSLS (4 categories) ---
+  {
+    id: 'dsl_fundamentals',
+    tier: 'macros_dsl',
+    label: 'Macro Fundamentals, Hygiene & Hooks',
+    shortLabel: 'Macro Fundamentals',
+    icon: 'wand-magic-sparkles',
+    desc: 'Hygienic %temp variables, AST node kinds, @[Annotations] reflection, inherited/method_missing/finished hooks, ECR, and Crystal::Parser.',
+  },
+  {
+    id: 'dsl_nesting',
+    tier: 'macros_dsl',
+    label: 'Macro Nesting, AST Rewriting & Codegen',
+    shortLabel: 'Macro Nesting & AST',
+    icon: 'code',
+    desc: '3-level nested block macros, lexical prefix stacks, single-pass AST class rewriters, bitfield wire packets, memoize decorators, and SI unit algebra.',
+  },
+  {
+    id: 'dsl_lapis',
+    tier: 'macros_dsl',
+    label: 'Lapis Engine Macro & DSL Architecture',
+    shortLabel: 'Lapis Engine DSLs',
+    icon: 'gem',
+    desc: 'Real-world DSL patterns adapted from sol-vin/lapis: destructuring match, typed signal += operators, signal_bus nesting, onready/node_pool, FrameArena, and await_until.',
+  },
+  {
+    id: 'dsl_builders_fsm',
+    tier: 'macros_dsl',
+    label: 'Real-World FSMs & Custom Builders',
+    shortLabel: 'FSMs & Builders',
+    icon: 'flask',
+    desc: 'Transition-table FSMs, Lapis dual-paradigm unified fsm macro, hierarchical guarded HFSMs, Celestine domain builders, UI box-tree builders, and typed SQL builders.',
+  },
+
+  // --- 04 // WHOLE PROGRAMS & APPS (3 categories) ---
   {
     id: 'prog_apps',
     tier: 'programs',
     label: 'Complete Applications, VMs & Visuals',
     shortLabel: 'Apps & Compilers',
-    icon: 'flask',
-    desc: 'Multi-file bytecode compiler & VM, relational query engine, DAG build runner, 3D raycaster, ANSI Mandelbrot, and Markdown builder.',
+    icon: 'rocket',
+    desc: 'Lapis tactical encounter simulator, bytecode compiler & VM, relational query engine, DAG build runner, 3D raycaster, ANSI Mandelbrot, and Markdown builder.',
   },
   {
     id: 'prog_servers',
@@ -1356,334 +1391,7 @@ puts "3) #{validate_specimen("Unobtainium", "Uo3", 14.5)}"
   },
 
   // ===========================================================================
-  // TIER 02 // ADVANCED & STDLIB — 6. MACROS, ANNOTATIONS, ECR & AST (5)
-  // ===========================================================================
-  {
-    id: 'macros',
-    tier: 'advanced',
-    category: 'adv_meta',
-    label: 'Compile-Time Macro State Machine (DSL)',
-    summary: 'Generates strongly-typed enum states and transition methods at compile time via macros.',
-    tags: ['macros', 'codegen', 'DSL', 'enum'],
-    entry: 'main.cr',
-    stdin: '',
-    files: {
-      'main.cr': `macro define_fsm(name, transitions)
-  class {{name.id}}
-    {% states = [] of MacroId %}
-    {% for pair in transitions %}
-      {% states << pair[0].id unless states.includes?(pair[0].id) %}
-      {% states << pair[2].id unless states.includes?(pair[2].id) %}
-    {% end %}
-
-    enum State
-      {% for st in states %}
-        {{st.camelcase}}
-      {% end %}
-    end
-
-    getter state : State
-
-    def initialize(@state : State)
-    end
-
-    {% for pair in transitions %}
-      def {{pair[1].id}}! : State
-        if @state == State::{{pair[0].id.camelcase}}
-          @state = State::{{pair[2].id.camelcase}}
-        else
-          raise "Invalid transition '{{pair[1].id}}' from #{@state}"
-        end
-      end
-    {% end %}
-  end
-end
-
-define_fsm(CompilerJob, [
-  {:idle, :parse, :analyzing},
-  {:analyzing, :codegen, :linking},
-  {:linking, :finish, :ready},
-])
-
-job = CompilerJob.new(:idle)
-puts "Initial : #{job.state}"
-puts "Step 1  : #{job.parse!}"
-puts "Step 2  : #{job.codegen!}"
-puts "Step 3  : #{job.finish!}"
-`,
-    },
-  },
-  {
-    id: 'annotations_hooks',
-    tier: 'advanced',
-    category: 'adv_meta',
-    label: 'Custom @[Annotations] & Compile-Time Reflection',
-    summary: 'Inspects @type.instance_vars and custom user annotations at compile time with zero runtime overhead.',
-    tags: ['Annotations', 'reflection', 'macros', 'codegen'],
-    entry: 'main.cr',
-    stdin: '',
-    files: {
-      'main.cr': `annotation Column
-end
-
-annotation Clamp
-end
-
-module SchemaModel
-  macro included
-    def self.schema_model_name : String
-      {{ @type.name.stringify }}
-    end
-  end
-
-  def schema_fields : Array(String)
-    {% begin %}
-      [
-        {% for ivar in @type.instance_vars %}
-          {{ ivar.name.stringify }},
-        {% end %}
-      ] of String
-    {% end %}
-  end
-
-  def validate_and_dump : String
-    {% begin %}
-      errors = [] of String
-      fields = [] of String
-      {% for ivar in @type.instance_vars %}
-        {% col = ivar.annotation(Column) %}
-        {% label = col ? (col[:label] || ivar.name.stringify) : ivar.name.stringify %}
-        {% if clamp = ivar.annotation(Clamp) %}
-          if @{{ivar.name}} < {{clamp[:min]}} || @{{ivar.name}} > {{clamp[:max]}}
-            errors << "{{label.id}}=#{@{{ivar.name}}} outside [{{clamp[:min]}}..{{clamp[:max]}}]"
-          end
-        {% end %}
-        {% unless col && col[:hidden] %}
-          fields << "{{label.id}}=#{@{{ivar.name}}.inspect}"
-        {% end %}
-      {% end %}
-      status = errors.empty? ? "VALID" : "INVALID(#{errors.join(", ")})"
-      "#{self.class.name}[#{status}] { #{fields.join(", ")} }"
-    {% end %}
-  end
-end
-
-struct CrystalSample
-  include SchemaModel
-
-  @[Column(label: "Specimen")]
-  getter name : String
-
-  @[Column(label: "Mohs")]
-  @[Clamp(min: 1.0, max: 10.0)]
-  getter hardness : Float64
-
-  @[Column(hidden: true)]
-  getter internal_token : String
-
-  def initialize(@name : String, @hardness : Float64, @internal_token : String = "secret")
-  end
-end
-
-sample = CrystalSample.new("Wavellite", 3.5)
-puts "Reflected Model : #{CrystalSample.schema_model_name} -> fields=#{sample.schema_fields}"
-puts sample.validate_and_dump
-puts CrystalSample.new("ImpossibleGem", 12.8).validate_and_dump
-`,
-    },
-  },
-  {
-    id: 'macro_hooks_method_missing',
-    tier: 'advanced',
-    category: 'adv_meta',
-    label: 'Compile-Time Hooks (inherited & method_missing)',
-    summary: 'Auto-registers plugin subclasses via macro inherited and compiles a type-checked finder DSL with method_missing.',
-    tags: ['macros', 'method_missing', 'DSL', 'reflection'],
-    entry: 'main.cr',
-    stdin: '',
-    files: {
-      'main.cr': `# 1. Automatic subclass plugin registry using 'macro inherited'
-abstract class TransformPass
-  @@passes = [] of -> TransformPass
-
-  def self.register(&factory : -> TransformPass) : Nil
-    @@passes << factory
-  end
-
-  def self.build_pipeline : Array(TransformPass)
-    @@passes.map(&.call)
-  end
-
-  macro inherited
-    TransformPass.register { {{@type}}.new.as(TransformPass) }
-  end
-
-  abstract def apply(text : String) : String
-end
-
-class TrimWhitespacePass < TransformPass
-  def apply(text : String) : String
-    text.strip.gsub(/\\s+/, " ")
-  end
-end
-
-class SlugifyPass < TransformPass
-  def apply(text : String) : String
-    text.downcase.gsub(/[^a-z0-9]+/, "-").strip('-')
-  end
-end
-
-raw = "  Sol.Vin // Wavellite   Crystal 1.20!  "
-slug = TransformPass.build_pipeline.reduce(raw) { |acc, pass| pass.apply(acc) }
-puts "Auto-Registered Passes (#{TransformPass.build_pipeline.map(&.class.name).join(" -> ")}): #{slug}"
-
-# 2. Compile-time typed finder DSL via 'macro method_missing' + hygienic %temp variables
-record SpecimenRow, name : String, system : String, mohs : Float64
-
-struct SpecimenTable
-  def initialize(@rows : Array(SpecimenRow))
-  end
-
-  macro method_missing(call)
-    {% name_str = call.name.stringify %}
-    {% if name_str.starts_with?("find_by_") %}
-      {% field = name_str[8..-1].id %}
-      %needle = {{call.args[0]}}
-      @rows.select { |r| r.{{field}} == %needle }
-    {% else %}
-      {% raise "Unsupported SpecimenTable query method: #{call.name}" %}
-    {% end %}
-  end
-end
-
-table = SpecimenTable.new([
-  SpecimenRow.new("Wavellite", "Orthorhombic", 3.5),
-  SpecimenRow.new("Topaz", "Orthorhombic", 8.0),
-  SpecimenRow.new("Citrine", "Trigonal", 7.0),
-])
-
-ortho = table.find_by_system("Orthorhombic")
-puts "find_by_system('Orthorhombic') -> #{ortho.map { |r| "#{r.name}(#{r.mohs})" }.join(", ")}"
-`,
-    },
-  },
-  {
-    id: 'ecr_templates',
-    tier: 'advanced',
-    category: 'adv_meta',
-    label: 'Compile-Time ECR Templates (Multi-File)',
-    summary: 'Embeds .ecr templates directly into compiled Crystal IO streaming methods at build time.',
-    tags: ['ECR', 'templates', 'IO', 'multi-file'],
-    entry: 'main.cr',
-    stdin: '',
-    files: {
-      'main.cr': `require "ecr"
-
-class BuildReport
-  getter project : String
-  getter target : String
-  getter stages : Array(NamedTuple(name: String, ms: Float64))
-
-  def initialize(@project, @target, @stages)
-  end
-
-  def total_ms : Float64
-    @stages.sum(&.[:ms]).round(2)
-  end
-
-  ECR.def_to_s "report.ecr"
-end
-
-report = BuildReport.new(
-  "wavellite",
-  "wasm32-unknown-emscripten",
-  [
-    {name: "Parse & Normalize", ms: 4.2},
-    {name: "Semantic Type Inference", ms: 185.6},
-    {name: "LLVM 24 Wasm Codegen", ms: 312.4},
-    {name: "In-Browser wasm-ld + Asyncify", ms: 94.8},
-  ]
-)
-
-puts report.to_s
-`,
-      'report.ecr': `+-------------------------------------------------------+
-| BUILD REPORT // <%= @project.upcase %> (<%= @target %>)
-+-------------------------------------------------------+
-<%- @stages.each_with_index do |st, idx| -%>
-  [<%= idx + 1 %>/<%= @stages.size %>] <%= st[:name].ljust(30) %> <%= "%6.1f" % st[:ms] %> ms
-<%- end -%>
-+-------------------------------------------------------+
-  TOTAL ELAPSED: <%= total_ms %> ms
-+-------------------------------------------------------+`,
-    },
-  },
-  {
-    id: 'crystal_ast_parser',
-    tier: 'advanced',
-    category: 'adv_meta',
-    label: 'Crystal Syntax Parser & AST Visitor',
-    summary: 'Uses Crystal::Parser and Crystal::Visitor from the embedded stdlib to analyze Crystal source code.',
-    tags: ['Crystal::Parser', 'AST', 'Visitor', 'compiler'],
-    entry: 'main.cr',
-    stdin: '',
-    files: {
-      'main.cr': `require "compiler/crystal/syntax"
-
-source = <<-CRYSTAL
-  module Geometry
-    struct Point
-      getter x : Float64, y : Float64
-      def initialize(@x : Float64, @y : Float64); end
-      def norm : Float64
-        Math.hypot(@x, @y)
-      end
-    end
-  end
-CRYSTAL
-
-class AstInspector < Crystal::Visitor
-  getter types = [] of String
-  getter defs = [] of String
-  getter calls = [] of String
-
-  def visit(node : Crystal::ModuleDef | Crystal::ClassDef) : Bool
-    kind = node.is_a?(Crystal::ModuleDef) ? "ModuleDef" : (node.struct? ? "StructDef" : "ClassDef")
-    @types << "#{kind}(#{node.name})"
-    true
-  end
-
-  def visit(node : Crystal::Def) : Bool
-    ret = node.return_type ? " : #{node.return_type}" : ""
-    @defs << "#{node.name}(#{node.args.map(&.name).join(", ")})#{ret}"
-    true
-  end
-
-  def visit(node : Crystal::Call) : Bool
-    recv = node.obj ? "#{node.obj}." : ""
-    @calls << "#{recv}#{node.name}/#{node.args.size}"
-    true
-  end
-
-  def visit(node : Crystal::ASTNode) : Bool
-    true
-  end
-end
-
-ast = Crystal::Parser.parse(source)
-inspector = AstInspector.new
-ast.accept(inspector)
-
-puts "Parsed AST Node : #{ast.class}"
-puts "Declared Types  : #{inspector.types.join(", ")}"
-puts "Defined Methods : #{inspector.defs.join(" | ")}"
-puts "Call Sites      : #{inspector.calls.join(", ")}"
-`,
-    },
-  },
-
-  // ===========================================================================
-  // TIER 02 // ADVANCED & STDLIB — 7. CONCURRENCY, FIBERS & CHANNELS (4)
+  // TIER 02 // ADVANCED & STDLIB — 6. CONCURRENCY, FIBERS & CHANNELS (4)
   // ===========================================================================
   {
     id: 'fibers_channels',
@@ -2648,8 +2356,3262 @@ puts "Drained FastRing(4) : #{drained}"
   },
 
   // ===========================================================================
-  // TIER 03 // WHOLE PROGRAMS & APPS — 10. COMPLETE APPLICATIONS, VMS & VISUALS (6)
+  // TIER 03 // MACROS & DSLS — 9. MACRO FUNDAMENTALS, HYGIENE & HOOKS (6)
   // ===========================================================================
+  {
+    id: 'macro_hygiene_splats_ast',
+    tier: 'macros_dsl',
+    category: 'dsl_fundamentals',
+    label: 'Macro Hygiene (%var), AST Node Kinds & Splat Forwarding',
+    summary: 'Hygienic %temp gensyms, Call/TypeDeclaration AST inspection, power-assert expressions, and *args/**opts forwarding.',
+    tags: ['macros', 'hygiene', 'AST', 'codegen'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# 1. Hygienic %temp gensym variables prevent shadowing outer or nested bindings
+macro scoped_sum(seed, *terms)
+  %acc = {{seed}}
+  {% for t in terms %}
+    %acc += {{t}}
+  {% end %}
+  %acc
+end
+
+acc = 9_999 # Never clobbered by %acc inside scoped_sum!
+nested = scoped_sum(10, 20, scoped_sum(1, 2, 3, 4))
+puts "Hygienic Gensym : nested=#{nested} | outer acc=#{acc}"
+
+# 2. Power-Assert macro: inspects Call AST receiver, operator, and arguments
+macro assert_rel!(expr)
+  {% if expr.is_a?(Call) && expr.receiver && expr.args.size == 1 %}
+    %lhs = {{expr.receiver}}
+    %rhs = {{expr.args[0]}}
+    %ok  = %lhs {{expr.name.id}} %rhs
+    puts "  assert_rel!(#{{{expr.stringify}}}) -> lhs=#{ %lhs.inspect } {{expr.name.id}} rhs=#{ %rhs.inspect } => #{ %ok ? "PASS" : "FAIL" }"
+    raise "Assertion failed: #{{{expr.stringify}}}" unless %ok
+  {% else %}
+    {% raise "assert_rel! expects a binary comparison Call node" %}
+  {% end %}
+end
+
+mohs_wavellite = 3.5
+mohs_topaz = 8.0
+assert_rel!(mohs_wavellite < mohs_topaz)
+assert_rel!((6 * 7) == 42)
+
+# 3. Compile-time AST node classification (.class_name) & *args / **opts forwarding
+macro classify_ast(*nodes)
+  [
+    {% for n in nodes %}
+      "{{n.class_name.id}}(#{{{n.stringify}}})",
+    {% end %}
+  ]
+end
+
+macro traced_call(label, method_name, *args, **named)
+  %res = {{method_name.id}}(
+    {{args.splat}}{% if !args.empty? && !named.empty? %}, {% end %}{{named.double_splat}}
+  )
+  puts "Traced [#{{{label}}}] {{method_name.id}} -> #{%res}"
+  %res
+end
+
+def format_mineral(name : String, mohs : Float64, *, system : String = "Orthorhombic", hydrated : Bool = true) : String
+  "#{name} [#{system}, Mohs #{mohs}, hydrated=#{hydrated}]"
+end
+
+puts "AST Node Kinds  : #{classify_ast(42, "opal", x : Int32, Math.sqrt(9.0), {:ok, 1}).join(" | ")}"
+traced_call("mineral-spec", format_mineral, "Wavellite", 3.5, system: "Orthorhombic", hydrated: true)
+`,
+    },
+  },
+  {
+    id: 'annotations_hooks',
+    tier: 'macros_dsl',
+    category: 'dsl_fundamentals',
+    label: 'Custom @[Annotations] & Compile-Time Reflection',
+    summary: 'Inspects @type.instance_vars and custom user annotations at compile time with zero runtime overhead.',
+    tags: ['Annotations', 'reflection', 'macros', 'codegen'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `annotation Column
+end
+
+annotation Clamp
+end
+
+module SchemaModel
+  macro included
+    def self.schema_model_name : String
+      {{ @type.name.stringify }}
+    end
+  end
+
+  def schema_fields : Array(String)
+    {% begin %}
+      [
+        {% for ivar in @type.instance_vars %}
+          {{ ivar.name.stringify }},
+        {% end %}
+      ] of String
+    {% end %}
+  end
+
+  def validate_and_dump : String
+    {% begin %}
+      errors = [] of String
+      fields = [] of String
+      {% for ivar in @type.instance_vars %}
+        {% col = ivar.annotation(Column) %}
+        {% label = col ? (col[:label] || ivar.name.stringify) : ivar.name.stringify %}
+        {% if clamp = ivar.annotation(Clamp) %}
+          if @{{ivar.name}} < {{clamp[:min]}} || @{{ivar.name}} > {{clamp[:max]}}
+            errors << "{{label.id}}=#{@{{ivar.name}}} outside [{{clamp[:min]}}..{{clamp[:max]}}]"
+          end
+        {% end %}
+        {% unless col && col[:hidden] %}
+          fields << "{{label.id}}=#{@{{ivar.name}}.inspect}"
+        {% end %}
+      {% end %}
+      status = errors.empty? ? "VALID" : "INVALID(#{errors.join(", ")})"
+      "#{self.class.name}[#{status}] { #{fields.join(", ")} }"
+    {% end %}
+  end
+end
+
+struct CrystalSample
+  include SchemaModel
+
+  @[Column(label: "Specimen")]
+  getter name : String
+
+  @[Column(label: "Mohs")]
+  @[Clamp(min: 1.0, max: 10.0)]
+  getter hardness : Float64
+
+  @[Column(hidden: true)]
+  getter internal_token : String
+
+  def initialize(@name : String, @hardness : Float64, @internal_token : String = "secret")
+  end
+end
+
+sample = CrystalSample.new("Wavellite", 3.5)
+puts "Reflected Model : #{CrystalSample.schema_model_name} -> fields=#{sample.schema_fields}"
+puts sample.validate_and_dump
+puts CrystalSample.new("ImpossibleGem", 12.8).validate_and_dump
+`,
+    },
+  },
+  {
+    id: 'macro_hooks_method_missing',
+    tier: 'macros_dsl',
+    category: 'dsl_fundamentals',
+    label: 'Compile-Time Hooks (inherited & method_missing)',
+    summary: 'Auto-registers plugin subclasses via macro inherited and compiles a type-checked finder DSL with method_missing.',
+    tags: ['macros', 'method_missing', 'DSL', 'reflection'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# 1. Automatic subclass plugin registry using 'macro inherited'
+abstract class TransformPass
+  @@passes = [] of -> TransformPass
+
+  def self.register(&factory : -> TransformPass) : Nil
+    @@passes << factory
+  end
+
+  def self.build_pipeline : Array(TransformPass)
+    @@passes.map(&.call)
+  end
+
+  macro inherited
+    TransformPass.register { {{@type}}.new.as(TransformPass) }
+  end
+
+  abstract def apply(text : String) : String
+end
+
+class TrimWhitespacePass < TransformPass
+  def apply(text : String) : String
+    text.strip.gsub(/\\s+/, " ")
+  end
+end
+
+class SlugifyPass < TransformPass
+  def apply(text : String) : String
+    text.downcase.gsub(/[^a-z0-9]+/, "-").strip('-')
+  end
+end
+
+raw = "  Sol.Vin // Wavellite   Crystal 1.20!  "
+slug = TransformPass.build_pipeline.reduce(raw) { |acc, pass| pass.apply(acc) }
+puts "Auto-Registered Passes (#{TransformPass.build_pipeline.map(&.class.name).join(" -> ")}): #{slug}"
+
+# 2. Compile-time typed finder DSL via 'macro method_missing' + hygienic %temp variables
+record SpecimenRow, name : String, system : String, mohs : Float64
+
+struct SpecimenTable
+  def initialize(@rows : Array(SpecimenRow))
+  end
+
+  macro method_missing(call)
+    {% name_str = call.name.stringify %}
+    {% if name_str.starts_with?("find_by_") %}
+      {% field = name_str[8..-1].id %}
+      %needle = {{call.args[0]}}
+      @rows.select { |r| r.{{field}} == %needle }
+    {% else %}
+      {% raise "Unsupported SpecimenTable query method: #{call.name}" %}
+    {% end %}
+  end
+end
+
+table = SpecimenTable.new([
+  SpecimenRow.new("Wavellite", "Orthorhombic", 3.5),
+  SpecimenRow.new("Topaz", "Orthorhombic", 8.0),
+  SpecimenRow.new("Citrine", "Trigonal", 7.0),
+])
+
+ortho = table.find_by_system("Orthorhombic")
+puts "find_by_system('Orthorhombic') -> #{ortho.map { |r| "#{r.name}(#{r.mohs})" }.join(", ")}"
+`,
+    },
+  },
+  {
+    id: 'macro_finished_command_registry',
+    tier: 'macros_dsl',
+    category: 'dsl_fundamentals',
+    label: 'Whole-Program macro finished RPC & CLI Dispatcher',
+    summary: 'Uses macro finished after all types are parsed to synthesize a static zero-reflection RPC dispatch table.',
+    tags: ['macros', 'Annotations', 'reflection', 'RPC'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `annotation RpcEndpoint
+end
+
+abstract class RpcService
+  # Runs once AFTER every subclass and annotated method in the program has been parsed!
+  macro finished
+    def self.endpoints_manifest : Array(String)
+      {% entries = [] of String %}
+      {% for svc in @type.all_subclasses %}
+        {% for m in svc.methods %}
+          {% if ann = m.annotation(RpcEndpoint) %}
+            {% entries << "#{ann[:name].id} -> #{svc.name}##{m.name} (#{ann[:desc].id})" %}
+          {% end %}
+        {% end %}
+      {% end %}
+      [
+        {% for line in entries %}
+          {{line}},
+        {% end %}
+      ] of String
+    end
+
+    def self.dispatch(endpoint : String, arg : String) : String
+      case endpoint
+      {% for svc in @type.all_subclasses %}
+        {% for m in svc.methods %}
+          {% if ann = m.annotation(RpcEndpoint) %}
+            when {{ann[:name]}}
+              {{svc.name}}.new.{{m.name.id}}(arg)
+          {% end %}
+        {% end %}
+      {% end %}
+      else
+        "ERR_404: unknown RPC endpoint '#{endpoint}'"
+      end
+    end
+  end
+end
+
+class MineralRpcService < RpcService
+  @[RpcEndpoint(name: "mineral.lookup", desc: "Fetch crystal formula by specimen name")]
+  def lookup(name : String) : String
+    name.downcase == "wavellite" ? "Al3(PO4)2(OH,F)3.5H2O" : "Unknown(#{name})"
+  end
+
+  @[RpcEndpoint(name: "mineral.hardness", desc: "Classify Mohs scratch tier")]
+  def hardness(mohs_str : String) : String
+    val = mohs_str.to_f64? || 0.0
+    val >= 7.0 ? "Gemstone-Hard (#{val})" : "Collector-Soft (#{val})"
+  end
+end
+
+class CompilerRpcService < RpcService
+  @[RpcEndpoint(name: "wasm.target", desc: "Report active LLVM target triple")]
+  def target_info(flag : String) : String
+    "wasm32-unknown-emscripten [mode=#{flag}]"
+  end
+end
+
+puts "=== Synthesized Whole-Program RPC Manifest (macro finished) ==="
+RpcService.endpoints_manifest.each { |row| puts "  #{row}" }
+
+puts "\\n=== Zero-Reflection Static Dispatch ==="
+puts "1) #{RpcService.dispatch("mineral.lookup", "Wavellite")}"
+puts "2) #{RpcService.dispatch("mineral.hardness", "8.0")}"
+puts "3) #{RpcService.dispatch("wasm.target", "asyncify+pic")}"
+puts "4) #{RpcService.dispatch("unknown.method", "")}"
+`,
+    },
+  },
+  {
+    id: 'ecr_templates',
+    tier: 'macros_dsl',
+    category: 'dsl_fundamentals',
+    label: 'Compile-Time ECR Templates (Multi-File)',
+    summary: 'Embeds .ecr templates directly into compiled Crystal IO streaming methods at build time.',
+    tags: ['ECR', 'templates', 'IO', 'multi-file'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "ecr"
+
+class BuildReport
+  getter project : String
+  getter target : String
+  getter stages : Array(NamedTuple(name: String, ms: Float64))
+
+  def initialize(@project, @target, @stages)
+  end
+
+  def total_ms : Float64
+    @stages.sum(&.[:ms]).round(2)
+  end
+
+  ECR.def_to_s "report.ecr"
+end
+
+report = BuildReport.new(
+  "wavellite",
+  "wasm32-unknown-emscripten",
+  [
+    {name: "Parse & Normalize", ms: 4.2},
+    {name: "Semantic Type Inference", ms: 185.6},
+    {name: "LLVM 24 Wasm Codegen", ms: 312.4},
+    {name: "In-Browser wasm-ld + Asyncify", ms: 94.8},
+  ]
+)
+
+puts report.to_s
+`,
+      'report.ecr': `+-------------------------------------------------------+
+| BUILD REPORT // <%= @project.upcase %> (<%= @target %>)
++-------------------------------------------------------+
+<%- @stages.each_with_index do |st, idx| -%>
+  [<%= idx + 1 %>/<%= @stages.size %>] <%= st[:name].ljust(30) %> <%= "%6.1f" % st[:ms] %> ms
+<%- end -%>
++-------------------------------------------------------+
+  TOTAL ELAPSED: <%= total_ms %> ms
++-------------------------------------------------------+`,
+    },
+  },
+  {
+    id: 'crystal_ast_parser',
+    tier: 'macros_dsl',
+    category: 'dsl_fundamentals',
+    label: 'Crystal Syntax Parser & AST Visitor',
+    summary: 'Uses Crystal::Parser and Crystal::Visitor from the embedded stdlib to analyze Crystal source code.',
+    tags: ['Crystal::Parser', 'AST', 'Visitor', 'compiler'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "compiler/crystal/syntax"
+
+source = <<-CRYSTAL
+  module Geometry
+    struct Point
+      getter x : Float64, y : Float64
+      def initialize(@x : Float64, @y : Float64); end
+      def norm : Float64
+        Math.hypot(@x, @y)
+      end
+    end
+  end
+CRYSTAL
+
+class AstInspector < Crystal::Visitor
+  getter types = [] of String
+  getter defs = [] of String
+  getter calls = [] of String
+
+  def visit(node : Crystal::ModuleDef | Crystal::ClassDef) : Bool
+    kind = node.is_a?(Crystal::ModuleDef) ? "ModuleDef" : (node.struct? ? "StructDef" : "ClassDef")
+    @types << "#{kind}(#{node.name})"
+    true
+  end
+
+  def visit(node : Crystal::Def) : Bool
+    ret = node.return_type ? " : #{node.return_type}" : ""
+    @defs << "#{node.name}(#{node.args.map(&.name).join(", ")})#{ret}"
+    true
+  end
+
+  def visit(node : Crystal::Call) : Bool
+    recv = node.obj ? "#{node.obj}." : ""
+    @calls << "#{recv}#{node.name}/#{node.args.size}"
+    true
+  end
+
+  def visit(node : Crystal::ASTNode) : Bool
+    true
+  end
+end
+
+ast = Crystal::Parser.parse(source)
+inspector = AstInspector.new
+ast.accept(inspector)
+
+puts "Parsed AST Node : #{ast.class}"
+puts "Declared Types  : #{inspector.types.join(", ")}"
+puts "Defined Methods : #{inspector.defs.join(" | ")}"
+puts "Call Sites      : #{inspector.calls.join(", ")}"
+`,
+    },
+  },
+
+  // ===========================================================================
+  // TIER 03 // MACROS & DSLS — 10. MACRO NESTING, AST REWRITING & CODEGEN (6)
+  // ===========================================================================
+  {
+    id: 'lapis_nested_export_groups',
+    tier: 'macros_dsl',
+    category: 'dsl_nesting',
+    label: '3-Level Nested Inspector Macros (Lapis export_group)',
+    summary: 'Adapted from sol-vin/lapis: 3-level nested export_category -> export_group -> export_subgroup prefix composition.',
+    tags: ['lapis', 'macro-nesting', 'DSL', 'AST'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Adapted from sol-vin/lapis (libgodot/macros/node_refs.cr & macros.cr):
+# Demonstrates 3-level nested block macros using a lexical event-log stack so
+# export_category -> export_group(prefix:) -> export_subgroup(prefix:) -> export_prop
+# composes prefixes across arbitrary nesting depths at compile time!
+
+record InspectorFieldMeta,
+  category : String,
+  group_path : String,
+  field_name : String,
+  type_name : String,
+  default_expr : String
+
+module LapisInspectorDSL
+  macro included
+    INSPECTOR_EVENTS = [] of ASTNode
+
+    macro __push_scope(kind, label, prefix)
+      \\{% INSPECTOR_EVENTS << [:push, kind, label, prefix] %}
+    end
+
+    macro __pop_scope
+      \\{% INSPECTOR_EVENTS << [:pop] %}
+    end
+
+    macro export_category(name, &block)
+      __push_scope(:cat, \\{{name}}, "")
+      \\{{block.body}}
+      __pop_scope
+    end
+
+    macro export_group(name, prefix = "", &block)
+      __push_scope(:grp, \\{{name}}, \\{{prefix}})
+      \\{{block.body}}
+      __pop_scope
+    end
+
+    macro export_subgroup(name, prefix = "", &block)
+      __push_scope(:sub, \\{{name}}, \\{{prefix}})
+      \\{{block.body}}
+      __pop_scope
+    end
+
+    macro export_prop(decl)
+      \\{% if decl.is_a?(TypeDeclaration) %}
+        \\{% INSPECTOR_EVENTS << [:prop, decl.var, decl.type, decl.value] %}
+      \\{% else %}
+        \\{% raise "export_prop expects 'name : Type = default'" %}
+      \\{% end %}
+    end
+
+    macro finalize_inspector!
+      \\{% cat_stack = ["General"] %}
+      \\{% grp_stack = [] of String %}
+      \\{% pfx_stack = [] of String %}
+      \\{% fields = [] of ASTNode %}
+
+      \\{% for ev in INSPECTOR_EVENTS %}
+        \\{% if ev[0] == :push %}
+          \\{% if ev[1] == :cat %}
+            \\{% cat_stack = cat_stack + [ev[2]] %}
+            \\{% grp_stack = grp_stack + [""] %}
+            \\{% pfx_stack = pfx_stack + [""] %}
+          \\{% else %}
+            \\{% cat_stack = cat_stack + [cat_stack.last] %}
+            \\{% grp_stack = grp_stack + [ev[2]] %}
+            \\{% pfx_stack = pfx_stack + [ev[3]] %}
+          \\{% end %}
+        \\{% elsif ev[0] == :pop %}
+          \\{% next_cat = [] of String %}
+          \\{% next_grp = [] of String %}
+          \\{% next_pfx = [] of String %}
+          \\{% for i in (0...(cat_stack.size - 1)) %}
+            \\{% next_cat << cat_stack[i] %}
+          \\{% end %}
+          \\{% for i in (0...(grp_stack.size - 1)) %}
+            \\{% next_grp << grp_stack[i] %}
+            \\{% next_pfx << pfx_stack[i] %}
+          \\{% end %}
+          \\{% cat_stack = next_cat %}
+          \\{% grp_stack = next_grp %}
+          \\{% pfx_stack = next_pfx %}
+        \\{% elsif ev[0] == :prop %}
+          \\{% full_prefix = pfx_stack.join("") %}
+          \\{% visible_groups = grp_stack.reject(&.empty?).join(" / ") %}
+          \\{% full_name = "#{full_prefix.id}#{ev[1].id}" %}
+          \\{% fields << [cat_stack.last, visible_groups, full_name, ev[2], ev[3]] %}
+        \\{% end %}
+      \\{% end %}
+
+      \\{% for f in fields %}
+        property \\{{f[2].id}} : \\{{f[3]}} = \\{{f[4]}}
+      \\{% end %}
+
+      def self.inspector_schema : Array(InspectorFieldMeta)
+        [
+          \\{% for f in fields %}
+            InspectorFieldMeta.new(\\{{f[0]}}, \\{{f[1]}}, \\{{f[2]}}, \\{{f[3].stringify}}, \\{{f[4].stringify}}),
+          \\{% end %}
+        ]
+      end
+    end
+  end
+end
+
+class StarfighterRig
+  include LapisInspectorDSL
+
+  export_category "Propulsion" do
+    export_group "Thruster", prefix: "thr_" do
+      export_prop thrust_kn : Float64 = 480.0
+
+      export_subgroup "Afterburner", prefix: "ab_" do
+        export_prop boost_ratio : Float64 = 1.85
+        export_prop max_temp_k : Int32 = 2150
+      end
+    end
+  end
+
+  export_category "Defense" do
+    export_group "Shield", prefix: "shd_" do
+      export_prop capacity_mj : Float64 = 920.0
+    end
+  end
+
+  finalize_inspector!
+end
+
+rig = StarfighterRig.new
+rig.thr_ab_boost_ratio = 2.10
+
+puts "=== Synthesized 3-Level Nested Inspector Schema ==="
+StarfighterRig.inspector_schema.each do |m|
+  puts "  [#{m.category} :: #{m.group_path}] @#{m.field_name} : #{m.type_name} (default=#{m.default_expr})"
+end
+puts "\\nRuntime Access : thrust=#{rig.thr_thrust_kn} kN | boost=#{rig.thr_ab_boost_ratio}x | shield=#{rig.shd_capacity_mj} MJ"
+`,
+    },
+  },
+  {
+    id: 'lapis_class_rewriter_node',
+    tier: 'macros_dsl',
+    category: 'dsl_nesting',
+    label: 'Single-Pass AST Class Rewriter (Lapis node Macro)',
+    summary: 'Adapted from sol-vin/lapis: component Name < Base walks the class body AST to wire groups, exports, and lifecycle hooks.',
+    tags: ['lapis', 'AST', 'macros', 'DSL'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Adapted from sol-vin/lapis (libgodot/macros.cr 'node Name < Base do'):
+# Parses 'Name < Parent' header syntax, walks block.body in a single AST pass to
+# extract declarative 'group', 'export', and lifecycle methods (_ready / _process),
+# and auto-registers metadata in ComponentRegistry!
+
+class ComponentBase
+  getter name : String
+  getter groups = Set(String).new
+
+  def initialize(@name : String = self.class.name)
+  end
+
+  def _init_component : Nil; end
+  def _ready : Nil; end
+  def _process(dt : Float64) : Nil; end
+end
+
+module ComponentRegistry
+  record Entry,
+    class_name : String,
+    parent_name : String,
+    groups : Array(String),
+    exports : Array(String),
+    has_ready : Bool,
+    has_process : Bool
+
+  class_getter entries = [] of Entry
+end
+
+macro component(header, &block)
+  {%
+    if header.is_a?(Call) && header.name.stringify == "<"
+      cls_name = header.receiver
+      parent_name = header.args[0]
+    else
+      cls_name = header
+      parent_name = "ComponentBase".id
+    end
+
+    stmts = block.body.is_a?(Expressions) ? block.body.expressions : [block.body]
+    declared_groups = [] of ASTNode
+    declared_exports = [] of ASTNode
+    passthrough_stmts = [] of ASTNode
+    has_ready = false
+    has_process = false
+  %}
+  {% for stmt in stmts %}
+    {% if stmt.is_a?(Call) && !stmt.receiver && stmt.name.stringify == "group" %}
+      {% for g in stmt.args %}
+        {% declared_groups << g %}
+      {% end %}
+    {% elsif stmt.is_a?(Call) && !stmt.receiver && stmt.name.stringify == "export" %}
+      {% declared_exports << stmt.args[0] %}
+    {% else %}
+      {% if stmt.is_a?(Def) %}
+        {% has_ready = true if stmt.name.stringify == "_ready" %}
+        {% has_process = true if stmt.name.stringify == "_process" %}
+      {% end %}
+      {% passthrough_stmts << stmt %}
+    {% end %}
+  {% end %}
+
+  class {{cls_name}} < {{parent_name}}
+    {% for exp in declared_exports %}
+      {% if exp.is_a?(TypeDeclaration) %}
+        property {{exp.var.id}} : {{exp.type}} = {{exp.value}}
+      {% end %}
+    {% end %}
+
+    def _init_component : Nil
+      super
+      {% for g in declared_groups %}
+        @groups << {{g}}
+      {% end %}
+    end
+
+    {% for s in passthrough_stmts %}
+      {{s}}
+    {% end %}
+  end
+
+  ComponentRegistry.entries << ComponentRegistry::Entry.new(
+    class_name: {{cls_name.stringify}},
+    parent_name: {{parent_name.stringify}},
+    groups: [{% for g in declared_groups %}{{g}},{% end %}] of String,
+    exports: [
+      {% for exp in declared_exports %}
+        {% if exp.is_a?(TypeDeclaration) %}
+          "{{exp.var.id}} : {{exp.type.id}} = {{exp.value.id}}",
+        {% end %}
+      {% end %}
+    ] of String,
+    has_ready: {{has_ready}},
+    has_process: {{has_process}}
+  )
+end
+
+component DefenseTurret < ComponentBase do
+  group "turrets", "interactable", "armored"
+  export fire_rate_hz : Float64 = 4.0
+  export energy_pool : Float64 = 100.0
+
+  getter shots_fired : Int32 = 0
+
+  def _ready : Nil
+    puts "  [#{name}] _ready -> groups=#{groups.to_a} fire_rate=#{fire_rate_hz}Hz"
+  end
+
+  def _process(dt : Float64) : Nil
+    shots = (fire_rate_hz * dt).to_i
+    @shots_fired += shots
+    @energy_pool -= shots * 6.5
+  end
+end
+
+puts "=== ComponentRegistry Metadata ==="
+ComponentRegistry.entries.each do |e|
+  puts "  #{e.class_name} < #{e.parent_name} | groups=#{e.groups} | exports=#{e.exports} | hooks={ready:#{e.has_ready}, process:#{e.has_process}}"
+end
+
+turret = DefenseTurret.new("Bastion-Alpha")
+turret._init_component
+turret._ready
+turret._process(0.5)
+turret._process(0.5)
+puts "  [#{turret.name}] after 1.0s -> shots_fired=#{turret.shots_fired}, energy=#{turret.energy_pool}"
+`,
+    },
+  },
+  {
+    id: 'nested_http_router_dsl',
+    tier: 'macros_dsl',
+    category: 'dsl_nesting',
+    label: 'Nested Route Namespace Macro DSL (Compile-Time Router)',
+    summary: 'Compiles nested namespace("/api") { namespace("/v1") { get ... } } blocks into zero-regex segment matchers.',
+    tags: ['macro-nesting', 'DSL', 'router', 'HTTP'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `record RouteRequest, method : String, path : String, body : String = ""
+record RouteResponse, status : Int32, payload : String
+
+module CompiledRouterDSL
+  macro included
+    ROUTE_EVENTS = [] of ASTNode
+
+    macro __push_ns(prefix)
+      \\{% ROUTE_EVENTS << [:push, prefix] %}
+    end
+
+    macro __pop_ns
+      \\{% ROUTE_EVENTS << [:pop] %}
+    end
+
+    macro namespace(prefix, &block)
+      __push_ns(\\{{prefix}})
+      \\{{block.body}}
+      __pop_ns
+    end
+
+    macro get(path, &handler)
+      \\{% ROUTE_EVENTS << [:route, "GET", path, handler] %}
+    end
+
+    macro post(path, &handler)
+      \\{% ROUTE_EVENTS << [:route, "POST", path, handler] %}
+    end
+
+    macro compile_router!
+      \\{% ns_stack = [] of String %}
+      \\{% compiled_routes = [] of ASTNode %}
+
+      \\{% for ev in ROUTE_EVENTS %}
+        \\{% if ev[0] == :push %}
+          \\{% ns_stack = ns_stack + [ev[1]] %}
+        \\{% elsif ev[0] == :pop %}
+          \\{% next_ns = [] of String %}
+          \\{% for i in (0...(ns_stack.size - 1)) %}
+            \\{% next_ns << ns_stack[i] %}
+          \\{% end %}
+          \\{% ns_stack = next_ns %}
+        \\{% elsif ev[0] == :route %}
+          \\{% full_path = ns_stack.join("") + ev[2] %}
+          \\{% segs = full_path.split("/").reject(&.empty?) %}
+          \\{% compiled_routes << [ev[1], full_path, segs, ev[3]] %}
+        \\{% end %}
+      \\{% end %}
+
+      def self.routes_table : Array(String)
+        [
+          \\{% for r in compiled_routes %}
+            "\\{{r[0].id}} \\{{r[1].id}}",
+          \\{% end %}
+        ]
+      end
+
+      def self.call(incoming_req : RouteRequest) : RouteResponse
+        parts = incoming_req.path.split('/').reject(&.empty?)
+        \\{% for r in compiled_routes %}
+          \\{% segs = r[2] %}
+          \\{% blk = r[3] %}
+          if incoming_req.method == \\{{r[0]}} && parts.size == \\{{segs.size}}
+            %matched = true
+            %params = {} of String => String
+            \\{% for seg, idx in segs %}
+              \\{% if seg.starts_with?(":") %}
+                %params[\\{{seg[1..-1]}}] = parts[\\{{idx}}]
+              \\{% else %}
+                %matched = false unless parts[\\{{idx}}] == \\{{seg}}
+              \\{% end %}
+            \\{% end %}
+            if %matched
+              \\{{blk.args[0].id}} = incoming_req
+              \\{{blk.args[1].id}} = %params
+              return RouteResponse.new(200, begin
+                \\{{blk.body}}
+              end)
+            end
+          end
+        \\{% end %}
+        RouteResponse.new(404, "Not Found: #{incoming_req.method} #{incoming_req.path}")
+      end
+    end
+  end
+end
+
+class MineralApiGateway
+  include CompiledRouterDSL
+
+  get "/health" do |_req, _params|
+    "OK // Wavellite Gateway"
+  end
+
+  namespace "/api" do
+    namespace "/v1" do
+      get "/minerals/:id" do |_req, params|
+        "Specimen##{params["id"]} => Wavellite"
+      end
+
+      namespace "/assays" do
+        post "/:mineral/:slot" do |req, params|
+          "Stored assay #{params["mineral"]}[slot=#{params["slot"]}] body=#{req.body}"
+        end
+      end
+    end
+  end
+
+  compile_router!
+end
+
+puts "=== Compile-Time Flattened Route Table ==="
+MineralApiGateway.routes_table.each { |r| puts "  #{r}" }
+
+puts "\\n=== Zero-Regex Segment Dispatch ==="
+[
+  RouteRequest.new("GET", "/health"),
+  RouteRequest.new("GET", "/api/v1/minerals/42"),
+  RouteRequest.new("POST", "/api/v1/assays/wavellite/A3", "mohs=3.5"),
+  RouteRequest.new("GET", "/api/v1/unknown"),
+].each do |req|
+  res = MineralApiGateway.call(req)
+  puts "  [#{res.status}] #{req.method} #{req.path} -> #{res.payload}"
+end
+`,
+    },
+  },
+  {
+    id: 'recursive_bitfield_packet_macro',
+    tier: 'macros_dsl',
+    category: 'dsl_nesting',
+    label: 'Special-Purpose Bitfield & Wire-Frame Macro Generator',
+    summary: 'Computes bit offsets and masks at compile time, enforces bit-width invariants, and generates zero-copy codecs.',
+    tags: ['macros', 'bitfields', 'binary', 'codegen'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Special-purpose systems macro: compiles a declarative bit-level wire header
+# into shift/mask getters, immutable functional updaters, and big-endian codecs.
+macro def_bitpacket(name, total_bits, &block)
+  {% stmts = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
+  {% cursor = 0 %}
+  {% layout = [] of ASTNode %}
+  {% for s in stmts %}
+    {% if s.is_a?(Call) && s.name.stringify == "bits" %}
+      {% fname = s.args[0] %}
+      {% width = s.args[1] %}
+      {% layout << [fname, cursor, width] %}
+      {% cursor = cursor + width %}
+    {% end %}
+  {% end %}
+  {% if cursor != total_bits %}
+    {% raise "Bitpacket #{name} declared #{cursor} bits, expected exactly #{total_bits} bits!" %}
+  {% end %}
+
+  struct {{name}}
+    getter raw : UInt32
+
+    def initialize(@raw : UInt32 = 0_u32)
+    end
+
+    {% for item in layout %}
+      {% fname = item[0].id %}
+      {% shift = item[1] %}
+      {% width = item[2] %}
+      {% mask = (1 << width) - 1 %}
+
+      {% if width == 1 %}
+        def {{fname}}? : Bool
+          ((@raw >> {{shift}}) & 1_u32) == 1_u32
+        end
+
+        def with_{{fname}}(flag : Bool) : {{name}}
+          bit = 1_u32 << {{shift}}
+          {{name}}.new(flag ? (@raw | bit) : (@raw & ~bit))
+        end
+      {% else %}
+        def {{fname}} : UInt32
+          (@raw >> {{shift}}) & {{mask}}_u32
+        end
+
+        def with_{{fname}}(val : Int) : {{name}}
+          raise ArgumentError.new("{{fname}} out of {{width}}-bit range") if val < 0 || val > {{mask}}
+          cleared = @raw & ~({{mask}}_u32 << {{shift}})
+          {{name}}.new(cleared | ((val.to_u32 & {{mask}}_u32) << {{shift}}))
+        end
+      {% end %}
+    {% end %}
+
+    def to_network_bytes : Bytes
+      buf = Bytes.new(4)
+      IO::ByteFormat::BigEndian.encode(@raw, buf)
+      buf
+    end
+
+    def self.from_network_bytes(bytes : Bytes) : {{name}}
+      new(IO::ByteFormat::BigEndian.decode(UInt32, bytes))
+    end
+
+    def self.diagram : String
+      {% parts = layout.map { |it| "#{it[0].id}[#{it[1]}..#{it[1] + it[2] - 1}](#{it[2]}b)" } %}
+      {{ parts.join(" | ") }}
+    end
+  end
+end
+
+def_bitpacket(TelemetryFrameHeader, 32) do
+  bits :urgent, 1
+  bits :encrypted, 1
+  bits :version, 3
+  bits :channel, 5
+  bits :sequence_id, 12
+  bits :crc10, 10
+end
+
+pkt = TelemetryFrameHeader.new
+  .with_urgent(true)
+  .with_encrypted(false)
+  .with_version(4)
+  .with_channel(19)
+  .with_sequence_id(2741)
+  .with_crc10(0x2A7)
+
+wire = pkt.to_network_bytes
+decoded = TelemetryFrameHeader.from_network_bytes(wire)
+
+puts "Bit Layout (32b) : #{TelemetryFrameHeader.diagram}"
+puts "Encoded Hex      : 0x#{pkt.raw.to_s(16, upcase: true).rjust(8, '0')} -> wire=[#{wire.hexstring}]"
+puts "Decoded Fields   : urgent=#{decoded.urgent?} encrypted=#{decoded.encrypted?} v=#{decoded.version} ch=#{decoded.channel} seq=#{decoded.sequence_id} crc=0x#{decoded.crc10.to_s(16, upcase: true)}"
+`,
+    },
+  },
+  {
+    id: 'macro_memoize_decorator',
+    tier: 'macros_dsl',
+    category: 'dsl_nesting',
+    label: 'Method-Rewriting Decorator Macros (memoize def)',
+    summary: 'Wraps Def AST nodes at compile time with strongly-typed Tuple-keyed memoization caches and hit/miss metrics.',
+    tags: ['macros', 'Def', 'AST', 'memoization'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `module Memoizable
+  # Accepts an entire 'def ... end' AST node and rewrites it into an uncached
+  # implementation plus a Tuple-keyed cache wrapper with hit/miss counters!
+  macro memoize(method_def)
+    {% unless method_def.is_a?(Def) %}
+      {% raise "memoize expects a 'def' declaration" %}
+    {% end %}
+    {% unless method_def.return_type %}
+      {% raise "memoize requires an explicit return type on '#{method_def.name}'" %}
+    {% end %}
+    {%
+      mname = method_def.name.id
+      arg_names = method_def.args.map(&.name.id)
+      arg_types = method_def.args.map do |a|
+        raise "memoize requires typed arguments on '#{method_def.name}'" unless a.restriction
+        a.restriction
+      end
+      ret_type = method_def.return_type
+    %}
+
+    @__cache_{{mname}} = Hash(Tuple({{arg_types.splat}}), {{ret_type}}).new
+    getter {{mname}}_hits : Int32 = 0
+    getter {{mname}}_misses : Int32 = 0
+
+    private def __uncached_{{mname}}({{method_def.args.splat}}) : {{ret_type}}
+      {{method_def.body}}
+    end
+
+    def {{mname}}({{method_def.args.splat}}) : {{ret_type}}
+      %key = { {{arg_names.splat}} }
+      if @__cache_{{mname}}.has_key?(%key)
+        @{{mname}}_hits += 1
+        return @__cache_{{mname}}[%key]
+      end
+      @{{mname}}_misses += 1
+      %val = __uncached_{{mname}}({{arg_names.splat}})
+      @__cache_{{mname}}[%key] = %val
+      %val
+    end
+  end
+end
+
+class SequenceAligner
+  include Memoizable
+
+  memoize def edit_distance(a : String, b : String) : Int32
+    return b.size if a.empty?
+    return a.size if b.empty?
+    cost = a[0] == b[0] ? 0 : 1
+    Math.min(
+      Math.min(
+        edit_distance(a[1..], b) + 1,
+        edit_distance(a, b[1..]) + 1
+      ),
+      edit_distance(a[1..], b[1..]) + cost
+    )
+  end
+
+  memoize def lattice_paths(rows : Int32, cols : Int32) : Int64
+    return 1_i64 if rows == 0 || cols == 0
+    lattice_paths(rows - 1, cols) + lattice_paths(rows, cols - 1)
+  end
+end
+
+solver = SequenceAligner.new
+dist = solver.edit_distance("wavellite-wasm", "crystal-lapis")
+paths = solver.lattice_paths(12, 12)
+
+puts "Levenshtein('wavellite-wasm', 'crystal-lapis') = #{dist}"
+puts "  cache stats -> hits=#{solver.edit_distance_hits}, misses=#{solver.edit_distance_misses}"
+puts "Grid Lattice Paths (12x12)                     = #{paths}"
+puts "  cache stats -> hits=#{solver.lattice_paths_hits}, misses=#{solver.lattice_paths_misses}"
+`,
+    },
+  },
+  {
+    id: 'compile_time_dimensional_units_dsl',
+    tier: 'macros_dsl',
+    category: 'dsl_nesting',
+    label: 'Nested Physical Units & Dimensional Algebra Macro DSL',
+    summary: 'Nested unit_system macro cross-generating compile-time dimensional multiplication and division rules.',
+    tags: ['macro-nesting', 'DSL', 'physics', 'types'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Outer macro 'unit_system' inspects nested 'unit' declarations and cross-generates
+# type-safe dimensional '*' and '/' operators only for valid exponent triples!
+macro unit_system(mod_name, &block)
+  {% stmts = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
+  {% units = [] of ASTNode %}
+  {% for s in stmts %}
+    {% if s.is_a?(Call) && s.name.stringify == "unit" %}
+      {% units << [s.args[0], s.args[1], s.args[2][0], s.args[2][1], s.args[2][2]] %}
+    {% end %}
+  {% end %}
+
+  module {{mod_name}}
+    {% for u in units %}
+      struct {{u[0].id}}
+        getter value : Float64
+        def initialize(@value : Float64); end
+        def +(other : {{u[0].id}}) : {{u[0].id}}; {{u[0].id}}.new(@value + other.value); end
+        def -(other : {{u[0].id}}) : {{u[0].id}}; {{u[0].id}}.new(@value - other.value); end
+        def to_s(io : IO) : Nil
+          io << @value.round(3) << " " << {{u[1]}}
+        end
+      end
+    {% end %}
+
+    # Cross-generate valid dimensional products & quotients at compile time!
+    {% for a in units %}
+      {% for b in units %}
+        {% for c in units %}
+          {% if (a[2] + b[2] == c[2]) && (a[3] + b[3] == c[3]) && (a[4] + b[4] == c[4]) %}
+            struct {{a[0].id}}
+              def *(rhs : {{b[0].id}}) : {{c[0].id}}
+                {{c[0].id}}.new(@value * rhs.value)
+              end
+            end
+          {% end %}
+          {% if (a[2] - b[2] == c[2]) && (a[3] - b[3] == c[3]) && (a[4] - b[4] == c[4]) %}
+            struct {{a[0].id}}
+              def /(rhs : {{b[0].id}}) : {{c[0].id}}
+                {{c[0].id}}.new(@value / rhs.value)
+              end
+            end
+          {% end %}
+        {% end %}
+      {% end %}
+    {% end %}
+  end
+end
+
+unit_system SI do
+  #           Name,          Sym,   {kg, m,  s}
+  unit        Kilogram,      "kg",  {1,  0,  0}
+  unit        Meter,         "m",   {0,  1,  0}
+  unit        Second,        "s",   {0,  0,  1}
+  unit        Velocity,      "m/s", {0,  1, -1}
+  unit        Acceleration,  "m/s²",{0,  1, -2}
+  unit        Newton,        "N",   {1,  1, -2}
+  unit        Joule,         "J",   {1,  2, -2}
+  unit        Watt,          "W",   {1,  2, -3}
+end
+
+mass = SI::Kilogram.new(12.5)
+dist = SI::Meter.new(48.0)
+time = SI::Second.new(4.0)
+
+vel   = dist / time
+accel = vel / time
+force = mass * accel
+work  = force * dist
+power = work / time
+
+puts "Velocity     : #{vel}"
+puts "Acceleration : #{accel}"
+puts "Force (F=ma) : #{force}"
+puts "Work  (W=Fd) : #{work}"
+puts "Power (P=W/t): #{power} (compile-time verified type: #{typeof(power)})"
+`,
+    },
+  },
+
+  // ===========================================================================
+  // TIER 03 // MACROS & DSLS — 11. LAPIS ENGINE MACRO & DSL ARCHITECTURE (6)
+  // ===========================================================================
+  {
+    id: 'lapis_match_destructuring',
+    tier: 'macros_dsl',
+    category: 'dsl_lapis',
+    label: 'Lapis Expression-Oriented match & Destructuring DSL',
+    summary: 'Adapted from sol-vin/lapis (gd_extras/match.cr): array [head, .., tail] slicing, structural dict(...) captures, type narrowing, and if: guards.',
+    tags: ['lapis', 'match', 'DSL', 'AST'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Adapted from sol-vin/lapis (src/lapis/gd_extras/match.cr):
+# Compiles an expression-oriented 'match' block into chained 'if/elsif' branches
+# supporting [first, .., last] range destructuring, structural dict(...) matching,
+# typed union narrowing, and 'if:' guard clauses!
+
+record BossAlert, boss : String, severity : Int32
+
+alias PacketPayload = Array(Int32) | Hash(String, String) | BossAlert | String
+
+macro match(target, &block)
+  {% arms = [] of Tuple(ArrayLiteral, ASTNode, ASTNode) %}
+  {% default_blk = nil %}
+  {% stmts = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
+  {% for stmt in stmts %}
+    {% if stmt.is_a?(Call) && !stmt.receiver %}
+      {% cname = stmt.name.stringify %}
+      {% if cname == "is" %}
+        {% guard_expr = nil %}
+        {% if stmt.named_args %}
+          {% for narg in stmt.named_args %}
+            {% guard_expr = narg.value if narg.name.stringify == "if" %}
+          {% end %}
+        {% end %}
+        {% arms << {stmt.args, guard_expr, stmt.block} %}
+      {% elsif cname == "default" || cname == "otherwise" %}
+        {% default_blk = stmt.block %}
+      {% end %}
+    {% end %}
+  {% end %}
+  %val = {{target}}
+  # 'if false' anchors literal 'elsif ... else ... end' keyword balance for the macro lexer!
+  if false
+    nil
+  {% for arm in arms %}
+    {% patterns = arm[0] %}
+    {% guard = arm[1] %}
+    {% ablk = arm[2] %}
+    {% pat = patterns[0] %}
+
+    {% if pat.is_a?(ArrayLiteral) %}
+      {% rest_pos = -1 %}
+      {% for el, eidx in pat %}
+        {% rest_pos = eidx if el.is_a?(RangeLiteral) %}
+      {% end %}
+      {% if rest_pos >= 0 %}
+        {% head_n = rest_pos %}
+        {% tail_n = pat.size - rest_pos - 1 %}
+        elsif %val.is_a?(Array) && %val.size >= {{head_n + tail_n}}{% if guard %} && ({{guard}}){% end %}
+          {% bidx = 0 %}
+          {% for h in (0...head_n) %}
+            {% if ablk.args[bidx] %}{{ablk.args[bidx].id}} = %val[{{h}}]{% end %}
+            {% bidx = bidx + 1 %}
+          {% end %}
+          {% for t in (0...tail_n) %}
+            {% if ablk.args[bidx] %}{{ablk.args[bidx].id}} = %val[%val.size - {{tail_n - t}}]{% end %}
+            {% bidx = bidx + 1 %}
+          {% end %}
+          {{ablk.body}}
+      {% else %}
+        elsif %val.is_a?(Array) && %val.size == {{pat.size}}{% if guard %} && ({{guard}}){% end %}
+          {{ablk.body}}
+      {% end %}
+
+    {% elsif pat.is_a?(Call) && !pat.receiver && pat.name.stringify == "dict" %}
+      elsif %val.is_a?(Hash){% if pat.named_args %}{% for na in pat.named_args %} && %val.has_key?({{na.name.stringify}}){% nv = na.value %}{% if nv.is_a?(StringLiteral) || nv.is_a?(NumberLiteral) || nv.is_a?(BoolLiteral) %} && %val[{{na.name.stringify}}] == {{nv}}{% end %}{% end %}{% end %}{% if guard %} && ({{guard}}){% end %}
+        {% bidx = 0 %}
+        {% if pat.named_args %}
+          {% for na in pat.named_args %}
+            {% nv = na.value %}
+            {% unless nv.is_a?(StringLiteral) || nv.is_a?(NumberLiteral) || nv.is_a?(BoolLiteral) %}
+              {% if ablk.args[bidx] %}
+                {{ablk.args[bidx].id}} = %val[{{na.name.stringify}}]
+                {% bidx = bidx + 1 %}
+              {% end %}
+            {% end %}
+          {% end %}
+        {% end %}
+        {{ablk.body}}
+
+    {% elsif pat.is_a?(Path) %}
+      elsif %val.is_a?({{pat}}){% if guard %} && ({{guard}}){% end %}
+        {% if ablk && !ablk.args.empty? %}
+          {{ablk.args[0].id}} = %val
+        {% end %}
+        {{ablk.body}}
+
+    {% else %}
+      elsif ({% for p, pidx in patterns %}{% if pidx > 0 %} || {% end %}({{p}} === %val){% end %}){% if guard %} && ({{guard}}){% end %}
+        {{ablk.body}}
+    {% end %}
+  {% end %}
+  {% if default_blk %}
+    else
+      {{default_blk.body}}
+  {% else %}
+    else
+      nil
+  {% end %}
+  end
+end
+
+def classify_event(ev : PacketPayload) : String
+  match ev do
+    # 1. Array head/tail range destructuring: [first, .., last]
+    is [first, .., last] do |f, l|
+      "ARRAY_ENDS(first=#{f}, last=#{l})"
+    end
+
+    # 2. Structural dict matching literal 'kind: "hit"' + capturing 'target' & 'dmg'
+    is dict(kind: "hit", target: who, dmg: amount) do |who, amount|
+      "COMBAT_HIT(target=#{who}, dmg=#{amount})"
+    end
+
+    # 3. Typed struct downcast with 'if:' guard clause
+    is BossAlert, if: ev.as(BossAlert).severity >= 8 do |alert|
+      "CRITICAL_BOSS(#{alert.boss}, sev=#{alert.severity})"
+    end
+
+    is BossAlert do |alert|
+      "MINOR_BOSS(#{alert.boss}, sev=#{alert.severity})"
+    end
+
+    is "ping", "heartbeat" do
+      "KEEPALIVE"
+    end
+
+    default do
+      "UNHANDLED(#{ev.inspect})"
+    end
+  end || "NONE"
+end
+
+events : Array(PacketPayload) = [
+  [10, 25, 50, 99],
+  {"kind" => "hit", "target" => "CrystalGolem", "dmg" => "140"},
+  BossAlert.new("ObsidianWarden", 9),
+  BossAlert.new("CaveSlime", 3),
+  "heartbeat",
+]
+
+puts "=== Lapis Expression-Oriented match DSL ==="
+events.each_with_index do |e, i|
+  puts "  #{i + 1}) #{classify_event(e)}"
+end
+`,
+    },
+  },
+  {
+    id: 'lapis_typed_signals_operators',
+    tier: 'macros_dsl',
+    category: 'dsl_lapis',
+    label: 'Lapis Typed Signals & C#-Style += / -= Operators (2-File)',
+    summary: 'Adapted from sol-vin/lapis: signal macro parsing TypeDeclarations, FNV-1a hashes, one-shot listeners, and += / -= Proc sugar.',
+    tags: ['lapis', 'signals', 'macros', 'multi-file'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "./signals_dsl"
+
+class RaidBoss
+  include LapisSignals
+
+  getter name : String
+  getter hp : Int32
+  getter max_hp : Int32
+
+  # Lapis 'signal' macro parses both typed argument lists and 0-arg identifiers!
+  signal health_changed(current_hp : Int32, max_hp : Int32)
+  signal phase_entered(phase_name : String)
+  signal defeated
+
+  def initialize(@name : String, @max_hp : Int32)
+    @hp = @max_hp
+  end
+
+  def apply_damage(amount : Int32) : Nil
+    return if @hp <= 0
+    prev = @hp
+    @hp = Math.max(0, @hp - amount)
+    emit(health_changed, @hp, @max_hp)
+    if prev > (@max_hp // 2) && @hp <= (@max_hp // 2) && @hp > 0
+      emit(phase_entered, "Enraged-Crystal-Armor")
+    end
+    emit(defeated) if @hp == 0
+  end
+end
+
+boss = RaidBoss.new("Wavellite Colossus", 200)
+puts "Signal Hashes : health_changed=0x#{boss.health_changed_hash.to_s(16)} | defeated=0x#{boss.defeated_hash.to_s(16)}"
+
+# 1. C#-style '+=' operator sugar enabled by Lapis's identity setter trick!
+hud_listener = ->(hp : Int32, max : Int32) do
+  puts "  [HUD +=] HP Bar: #{hp}/#{max} (#{((hp.to_f / max) * 100).round(1)}%)"
+end
+boss.health_changed += hud_listener
+
+# 2. One-shot listener via 'on(..., once: true)' — fires once and auto-detaches
+on(boss.phase_entered, once: true) do |phase|
+  puts "  [ONCE] Boss shifted into phase: #{phase}!"
+end
+
+on(boss.defeated) do
+  puts "  [VICTORY] #{boss.name} shattered!"
+end
+
+puts "\\n--- Hit 1 (-110 HP): triggers HUD + one-shot phase shift ---"
+boss.apply_damage(110)
+
+puts "\\n--- Unsubscribing HUD via C#-style '-=' operator ---"
+boss.health_changed -= hud_listener
+
+puts "--- Hit 2 (-90 HP): HUD detached, defeated fires ---"
+boss.apply_damage(90)
+`,
+      'signals_dsl.cr': `# Adapted from sol-vin/lapis (libgodot/macros/signals.cr & cs_extras/signal_operators.cr)
+module LapisSignals
+  def self.fnv1a_64(text : String) : UInt64
+    h = 14695981039346656037_u64
+    text.each_byte do |b|
+      h ^= b.to_u64
+      h &*= 1099511628211_u64
+    end
+    h
+  end
+
+  class Signal0
+    getter name : String
+    @subs = [] of NamedTuple(proc: -> Nil, once: Bool)
+
+    def initialize(@name : String); end
+
+    def connect(once : Bool = false, &block : -> Nil) : -> Nil
+      @subs << {proc: block, once: once}
+      block
+    end
+
+    def +(cb : -> Nil) : self
+      connect(&cb)
+      self
+    end
+
+    def -(cb : -> Nil) : self
+      @subs.reject! { |entry| entry[:proc] == cb }
+      self
+    end
+
+    def emit : Nil
+      snapshot = @subs.dup
+      @subs.reject!(&.[:once])
+      snapshot.each(&.[:proc].call)
+    end
+  end
+
+  class TypedSignal(*T)
+    getter name : String
+    @subs = [] of NamedTuple(proc: Proc(*T, Nil), once: Bool)
+
+    def initialize(@name : String); end
+
+    def connect(once : Bool = false, &block : *T -> Nil) : Proc(*T, Nil)
+      @subs << {proc: block, once: once}
+      block
+    end
+
+    def +(cb : Proc(*T, Nil)) : self
+      @subs << {proc: cb, once: false}
+      self
+    end
+
+    def -(cb : Proc(*T, Nil)) : self
+      @subs.reject! { |entry| entry[:proc] == cb }
+      self
+    end
+
+    def emit(*args : *T) : Nil
+      snapshot = @subs.dup
+      @subs.reject!(&.[:once])
+      snapshot.each { |entry| entry[:proc].call(*args) }
+    end
+  end
+
+  macro signal(decl)
+    {%
+      if decl.is_a?(Call)
+        sig_name = decl.name
+        param_types = decl.args.map do |a|
+          raise "signal '#{sig_name}' arguments must carry types (x : Type)" unless a.is_a?(TypeDeclaration)
+          a.type
+        end
+      else
+        sig_name = decl
+        param_types = [] of ASTNode
+      end
+    %}
+
+    def {{sig_name.id}}_hash : UInt64
+      @@_hash_{{sig_name.id}} ||= ::LapisSignals.fnv1a_64({{sig_name.id.stringify}})
+    end
+
+    {% if param_types.size > 0 %}
+      @_sig_{{sig_name.id}} : ::LapisSignals::TypedSignal({{param_types.splat}})? = nil
+
+      def {{sig_name.id}} : ::LapisSignals::TypedSignal({{param_types.splat}})
+        @_sig_{{sig_name.id}} ||= ::LapisSignals::TypedSignal({{param_types.splat}}).new({{sig_name.id.stringify}})
+      end
+
+      # Identity setter enables Crystal 'obj.my_signal += proc' & '-=' expansion!
+      def {{sig_name.id}}=(val : ::LapisSignals::TypedSignal({{param_types.splat}})) : ::LapisSignals::TypedSignal({{param_types.splat}})
+        val
+      end
+    {% else %}
+      @_sig_{{sig_name.id}} : ::LapisSignals::Signal0? = nil
+
+      def {{sig_name.id}} : ::LapisSignals::Signal0
+        @_sig_{{sig_name.id}} ||= ::LapisSignals::Signal0.new({{sig_name.id.stringify}})
+      end
+
+      def {{sig_name.id}}=(val : ::LapisSignals::Signal0) : ::LapisSignals::Signal0
+        val
+      end
+    {% end %}
+  end
+end
+
+macro on(sig, once = false, &block)
+  {{sig}}.connect(once: {{once}}) {{block}}
+end
+
+macro emit(sig, *args)
+  {{sig}}.emit({{args.splat}})
+end
+`,
+    },
+  },
+  {
+    id: 'lapis_signal_bus_singleton',
+    tier: 'macros_dsl',
+    category: 'dsl_lapis',
+    label: 'Lapis signal_bus Macro Nesting (Singleton Event Bus)',
+    summary: 'Adapted from sol-vin/lapis (libgodot/signal_bus.cr): outer signal_bus macro wrapping nested signal declarations in a typed singleton.',
+    tags: ['lapis', 'macro-nesting', 'signals', 'DSL'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Adapted from sol-vin/lapis (src/libgodot/signal_bus.cr):
+# Outer 'signal_bus' macro generates a lazy singleton class and yields its block
+# directly into the class body where nested 'signal' macros expand in place!
+
+class TypedChannel(*T)
+  @listeners = [] of Proc(*T, Nil)
+
+  def on(&block : *T -> Nil) : Nil
+    @listeners << block
+  end
+
+  def emit(*args : *T) : Nil
+    @listeners.each(&.call(*args))
+  end
+end
+
+module BusSignals
+  macro signal(decl)
+    {% if decl.is_a?(Call) %}
+      {% sname = decl.name.id %}
+      {% ptypes = decl.args.map(&.type) %}
+      @_{{sname}} : TypedChannel({{ptypes.splat}})? = nil
+      def {{sname}} : TypedChannel({{ptypes.splat}})
+        @_{{sname}} ||= TypedChannel({{ptypes.splat}}).new
+      end
+    {% end %}
+  end
+end
+
+macro signal_bus(bus_name, &block)
+  class {{bus_name.id}}
+    include BusSignals
+
+    @@instance : {{bus_name.id}}? = nil
+
+    def self.instance : {{bus_name.id}}
+      @@instance ||= new
+    end
+
+    # Yielding here expands every nested 'signal ...' macro call inside {{bus_name.id}}!
+    {{yield}}
+  end
+end
+
+# Declarative global event aggregator with zero tight coupling between subsystems:
+signal_bus ExpeditionEvents do
+  signal cavern_entered(depth_m : Int32, biome : String)
+  signal specimen_mined(mineral : String, purity : Float64)
+  signal quota_reached(total_grams : Int32)
+end
+
+# Subsystem A: Telemetry Logger
+log = [] of String
+ExpeditionEvents.instance.cavern_entered.on do |depth, biome|
+  log << "LOG: Entered #{biome} at -#{depth}m"
+end
+
+# Subsystem B: Inventory & Quota Monitor
+mined_count = 0
+ExpeditionEvents.instance.specimen_mined.on do |mineral, purity|
+  mined_count += 1
+  puts "  [Inventory] +1 #{mineral} (purity=#{(purity * 100).round(1)}%)"
+  if mined_count == 2
+    ExpeditionEvents.instance.quota_reached.emit(450)
+  end
+end
+
+# Subsystem C: Extraction Pod
+ExpeditionEvents.instance.quota_reached.on do |grams|
+  log << "POD: Extraction beacon armed (#{grams}g payload)"
+end
+
+puts "=== Emitting Decoupled Events Through Lapis signal_bus ==="
+ExpeditionEvents.instance.cavern_entered.emit(320, "Phosphate Geode")
+ExpeditionEvents.instance.specimen_mined.emit("Wavellite", 0.964)
+ExpeditionEvents.instance.specimen_mined.emit("Variscite", 0.912)
+puts "Audit Trail : #{log.join(" | ")}"
+`,
+    },
+  },
+  {
+    id: 'lapis_onready_pool_dsl',
+    tier: 'macros_dsl',
+    category: 'dsl_lapis',
+    label: 'Lapis onready (~"Path") Lazy Refs & node_pool DSL',
+    summary: 'Adapted from sol-vin/lapis: unwraps unary ~ Call AST nodes for lazy dead-checked tree lookups plus with ... yield object pooling.',
+    tags: ['lapis', 'onready', 'macros', 'AST'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Adapted from sol-vin/lapis (libgodot/macros/node_refs.cr & libgodot/pool.cr):
+# 1. 'onready prop : Type = ~"Path/To/Node"' unwraps TypeDeclaration + unary '~' Call AST
+#    to synthesize a lazy-cached scene-tree lookup with generation-ID dead-pointer checks.
+# 2. 'node_pool bolts : Bolt, capacity: 3' + 'acquire { ... }' uses 'with item yield item'!
+
+class SceneNode
+  @@next_gen = 1_u64
+  getter name : String
+  getter gen_id : UInt64
+  getter? alive : Bool = true
+  @children = {} of String => SceneNode
+
+  def initialize(@name : String)
+    @gen_id = @@next_gen
+    @@next_gen += 1
+  end
+
+  def add(child : SceneNode) : SceneNode
+    @children[child.name] = child
+    child
+  end
+
+  def destroy! : Nil
+    @alive = false
+  end
+
+  def check_alive! : self
+    raise "DisposedNodeError: '#{@name}' (gen=#{@gen_id}) was destroyed!" unless @alive
+    self
+  end
+
+  def resolve_path(path : String) : SceneNode
+    cur : SceneNode = self
+    path.split('/').each do |seg|
+      cur = cur.@children[seg]? || raise "Missing scene node '#{seg}' in '#{path}'"
+    end
+    cur.check_alive!
+  end
+end
+
+class MuzzleNode < SceneNode
+  property x : Float64 = 12.0
+  property y : Float64 = 4.5
+end
+
+class HudCounter < SceneNode
+  property shots : Int32 = 0
+end
+
+class NodePool(T)
+  getter available = [] of T
+  getter active = [] of T
+
+  def initialize(@owner : SceneNode, @capacity : Int32)
+    @capacity.times { |i| @available << T.new("#{T.name}##{i + 1}") }
+  end
+
+  # Lapis's 'with item yield item' lets caller blocks configure fields directly!
+  def acquire(&) : T
+    item = @available.pop? || T.new("#{T.name}#fallback")
+    @active << item
+    with item yield item
+    item
+  end
+
+  def release(item : T) : Nil
+    if @active.delete(item)
+      @available << item
+    end
+  end
+end
+
+macro onready(decl)
+  {% unless decl.is_a?(TypeDeclaration) %}
+    {% raise "onready expects 'name : Type = ~\\"NodePath\\"'" %}
+  {% end %}
+  {%
+    v_name = decl.var.id
+    v_type = decl.type
+    rhs = decl.value
+    # Unwrap unary '~"Rig/Muzzle"' Call AST node just like Lapis's node_refs.cr!
+    if rhs.is_a?(Call) && rhs.name.stringify == "~"
+      path_expr = rhs.receiver ? rhs.receiver : rhs.args[0]
+    else
+      path_expr = rhs
+    end
+  %}
+  @_lazy_{{v_name}} : {{v_type}}? = nil
+
+  def {{v_name}} : {{v_type}}
+    if cached = @_lazy_{{v_name}}
+      return cached.check_alive!
+    end
+    resolved = resolve_path({{path_expr}}).as({{v_type}})
+    @_lazy_{{v_name}} = resolved
+    resolved
+  end
+end
+
+macro node_pool(decl, capacity = 4)
+  {% if decl.is_a?(TypeDeclaration) %}
+    @_pool_{{decl.var.id}} : NodePool({{decl.type}})? = nil
+    def {{decl.var.id}} : NodePool({{decl.type}})
+      @_pool_{{decl.var.id}} ||= NodePool({{decl.type}}).new(self, {{capacity}})
+    end
+  {% end %}
+end
+
+class PlasmaBolt < SceneNode
+  property x : Float64 = 0.0
+  property y : Float64 = 0.0
+  property speed : Float64 = 0.0
+
+  def arm(px : Float64, py : Float64, spd : Float64) : Nil
+    @x, @y, @speed = px, py, spd
+  end
+end
+
+class PlayerShip < SceneNode
+  onready muzzle : MuzzleNode = ~"Rig/Muzzle"
+  onready hud : HudCounter = ~"UI/HudCounter"
+  node_pool bolts : PlasmaBolt, capacity: 2
+
+  def fire!(speed : Float64) : PlasmaBolt
+    mx, my = muzzle.x, muzzle.y
+    hud.shots += 1
+    bolts.acquire do
+      # Implicit receiver 'self' inside 'acquire' is the pooled PlasmaBolt!
+      arm(mx, my, speed)
+    end
+  end
+end
+
+ship = PlayerShip.new("Interceptor")
+rig = ship.add(SceneNode.new("Rig"))
+rig.add(MuzzleNode.new("Muzzle"))
+ui = ship.add(SceneNode.new("UI"))
+ui.add(HudCounter.new("HudCounter"))
+
+b1 = ship.fire!(720.0)
+b2 = ship.fire!(840.0)
+puts "Fired 2 pooled bolts : b1=#{b1.name}@(#{b1.x},#{b1.y},v=#{b1.speed}) | pool(avail=#{ship.bolts.available.size}, active=#{ship.bolts.active.size})"
+ship.bolts.release(b1)
+b3 = ship.fire!(910.0)
+puts "Reused recycled bolt : b3=#{b3.name} (hud.shots=#{ship.hud.shots}, avail=#{ship.bolts.available.size})"
+
+ship.muzzle.destroy!
+begin
+  ship.fire!(500.0)
+rescue ex
+  puts "Dead-Node Guard      : caught #{ex.message}"
+end
+`,
+    },
+  },
+  {
+    id: 'lapis_frame_arena_dsl',
+    tier: 'macros_dsl',
+    category: 'dsl_lapis',
+    label: 'Lapis FrameArena & @[ZeroAllocation] Scoped Memory DSL',
+    summary: 'Adapted from sol-vin/lapis (dsl/frame_arena_dsl.cr): bump-pointer FrameArena, nested cursor rewind scopes, and zero-GC per-tick slices.',
+    tags: ['lapis', 'FrameArena', 'Annotations', 'memory'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Adapted from sol-vin/lapis (src/lapis/dsl/frame_arena_dsl.cr):
+# Two-tier per-frame bump-pointer arena with nested 'arena.scope { ... }' cursor
+# rewinds, aligned Slice(T) & ArenaBuffer(T) views, and @[ZeroAllocation] tagging!
+
+annotation ZeroAllocation; end
+annotation HotPath; end
+
+record ContactHit, entity_id : Int32, penetration : Float32
+
+struct ArenaBuffer(T)
+  getter capacity : Int32
+  getter size : Int32 = 0
+
+  def initialize(@ptr : Pointer(T), @capacity : Int32)
+  end
+
+  @[ZeroAllocation]
+  def push(val : T) : Bool
+    return false if @size >= @capacity
+    @ptr[@size] = val
+    @size += 1
+    true
+  end
+
+  def to_slice : Slice(T)
+    Slice.new(@ptr, @size)
+  end
+end
+
+class FrameArena
+  getter capacity : Int32
+  getter offset : Int32 = 0
+  getter peak_bytes : Int32 = 0
+  getter frame_index : UInt64 = 0_u64
+
+  def initialize(@capacity : Int32 = 16_384)
+    @base = Pointer(UInt8).malloc(@capacity)
+  end
+
+  @[ZeroAllocation]
+  @[HotPath]
+  def alloc_aligned(bytes : Int32, align : Int32) : Pointer(UInt8)
+    mask = align - 1
+    aligned = (@offset + mask) & ~mask
+    next_off = aligned + bytes
+    raise "FrameArena overflow (#{next_off} > #{@capacity})" if next_off > @capacity
+    @offset = next_off
+    @peak_bytes = next_off if next_off > @peak_bytes
+    @base + aligned
+  end
+
+  def slice(type : T.class, count : Int32) : Slice(T) forall T
+    ptr = alloc_aligned(sizeof(T) * count, alignof(T)).as(Pointer(T))
+    ptr.clear(count)
+    Slice.new(ptr, count)
+  end
+
+  def buffer(type : T.class, cap : Int32) : ArenaBuffer(T) forall T
+    ptr = alloc_aligned(sizeof(T) * cap, alignof(T)).as(Pointer(T))
+    ArenaBuffer(T).new(ptr, cap)
+  end
+
+  # Saves the bump cursor and rewinds automatically when the nested block exits!
+  def scope(&block : FrameArena -> R) : R forall R
+    saved = @offset
+    begin
+      yield self
+    ensure
+      @offset = saved
+    end
+  end
+
+  def tick! : Nil
+    @offset = 0
+    @frame_index += 1
+  end
+end
+
+module LapisArenaDSL
+  def self.frame_arena(capacity : Int32 = 8_192, &block : FrameArena -> Nil) : FrameArena
+    arena = FrameArena.new(capacity)
+    yield arena
+    arena
+  end
+end
+
+arena = LapisArenaDSL.frame_arena(4_096) do |fa|
+  3.times do |tick|
+    distances = fa.slice(Float32, 8)
+    contacts = fa.buffer(ContactHit, 6)
+
+    # Nested scratch scope for broadphase sorting — rewinds immediately after block!
+    broadphase_hits = fa.scope do |scratch|
+      candidates = scratch.slice(Int32, 16)
+      16.times { |i| candidates[i] = (i * 7 + tick) % 5 }
+      puts "  [Frame #{tick}] inside scratch scope: used=#{fa.offset}B"
+      candidates.count { |v| v == 0 }
+    end
+
+    puts "  [Frame #{tick}] after scratch rewind: used=#{fa.offset}B (broadphase_hits=#{broadphase_hits})"
+    broadphase_hits.times do |idx|
+      distances[idx] = (idx + 1) * 1.25_f32
+      contacts.push(ContactHit.new(100 + idx, distances[idx]))
+    end
+    puts "  [Frame #{tick}] contacts=#{contacts.to_slice.to_a}"
+    fa.tick!
+  end
+end
+
+puts "Arena Summary : frames=#{arena.frame_index} | final_offset=#{arena.offset}B | peak=#{arena.peak_bytes}B / #{arena.capacity}B"
+`,
+    },
+  },
+  {
+    id: 'lapis_tween_await_dsl',
+    tier: 'macros_dsl',
+    category: 'dsl_lapis',
+    label: 'Lapis Cooperative await_until Macro & Tween Sequence DSL',
+    summary: 'Hygienic await_until macro suspending gameplay fibers across deterministic ticks alongside a fluent keyframe Tween builder.',
+    tags: ['lapis', 'macros', 'fibers', 'builder'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Combines Lapis's cooperative 'await_until(predicate, max_ticks)' macro with a
+# custom declarative 'TweenSequence.build' animation builder!
+
+macro await_until(condition, max_ticks = 60)
+  %ticks = 0
+  until ({{condition}})
+    %ticks += 1
+    if %ticks >= {{max_ticks}}
+      raise "await_until timed out after #{{{max_ticks}}} ticks waiting for: #{{{condition.stringify}}}"
+    end
+    Fiber.yield
+  end
+  %ticks
+end
+
+class AirlockGate
+  property openness : Float64 = 0.0
+  property pressure_kpa : Float64 = 101.3
+  property locked : Bool = true
+end
+
+class TweenStep
+  getter label : String
+  getter duration_ticks : Int32
+  @tick : Int32 = 0
+
+  def initialize(@label : String, @duration_ticks : Int32, @on_progress : Float64 -> Nil)
+  end
+
+  def advance! : Bool
+    @tick += 1
+    u = (@tick.to_f64 / @duration_ticks).clamp(0.0, 1.0)
+    # Cubic ease-out: 1 - (1 - u)^3
+    eased = 1.0 - (1.0 - u) ** 3
+    @on_progress.call(eased)
+    @tick >= @duration_ticks
+  end
+end
+
+class TweenBuilder
+  getter steps = [] of TweenStep
+
+  def tween(label : String, ticks : Int32, from : Float64, to : Float64, &setter : Float64 -> Nil) : self
+    @steps << TweenStep.new(label, ticks, ->(eased : Float64) {
+      setter.call(from + (to - from) * eased)
+    })
+    self
+  end
+
+  def action(label : String, & callback : -> Nil) : self
+    @steps << TweenStep.new(label, 1, ->(_u : Float64) { callback.call })
+    self
+  end
+end
+
+def build_tween(&) : Array(TweenStep)
+  b = TweenBuilder.new
+  with b yield b
+  b.steps
+end
+
+gate = AirlockGate.new
+timeline = build_tween do
+  tween("depressurize", 4, from: 101.3, to: 0.0) { |v| gate.pressure_kpa = v.round(1) }
+  action("disengage_bolts") { gate.locked = false }
+  tween("slide_doors", 5, from: 0.0, to: 1.0) { |v| gate.openness = v.round(3) }
+end
+
+events = [] of String
+
+# Cooperative gameplay fiber awaiting multi-stage physical conditions via 'await_until'!
+done = Channel(Nil).new(1)
+spawn do
+  t1 = await_until(gate.pressure_kpa <= 5.0, max_ticks: 20)
+  events << "Vacuum reached in #{t1} ticks (P=#{gate.pressure_kpa} kPa)"
+
+  t2 = await_until(!gate.locked && gate.openness >= 0.85, max_ticks: 20)
+  events << "Clearance granted (+#{t2} ticks, open=#{(gate.openness * 100).round(1)}%)"
+  done.send(nil)
+end
+
+Fiber.yield # Prime coroutine before stepping timeline
+tick_no = 0
+until timeline.empty?
+  tick_no += 1
+  finished = timeline.first.advance!
+  timeline.shift if finished
+  Fiber.yield
+end
+done.receive
+
+puts "=== Lapis Cooperative Tween + await_until Choreography (#{tick_no} ticks) ==="
+events.each { |e| puts "  * #{e}" }
+puts "Final Airlock : locked=#{gate.locked}, pressure=#{gate.pressure_kpa} kPa, openness=#{gate.openness}"
+`,
+    },
+  },
+
+  // ===========================================================================
+  // TIER 03 // MACROS & DSLS — 12. REAL-WORLD FSMS & CUSTOM BUILDERS (6)
+  // ===========================================================================
+  {
+    id: 'macros',
+    tier: 'macros_dsl',
+    category: 'dsl_builders_fsm',
+    label: 'Transition-Table Enum FSM Macro (define_fsm)',
+    summary: 'Generates strongly-typed enum states and guarded bang transition methods from a compile-time tuple table.',
+    tags: ['macros', 'FSM', 'DSL', 'enum'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `macro define_fsm(name, transitions)
+  class {{name.id}}
+    {% states = [] of MacroId %}
+    {% for pair in transitions %}
+      {% states << pair[0].id unless states.includes?(pair[0].id) %}
+      {% states << pair[2].id unless states.includes?(pair[2].id) %}
+    {% end %}
+
+    enum State
+      {% for st in states %}
+        {{st.camelcase}}
+      {% end %}
+    end
+
+    getter state : State
+
+    def initialize(@state : State)
+    end
+
+    {% for pair in transitions %}
+      def {{pair[1].id}}! : State
+        if @state == State::{{pair[0].id.camelcase}}
+          @state = State::{{pair[2].id.camelcase}}
+        else
+          raise "Invalid transition '{{pair[1].id}}' from #{@state}"
+        end
+      end
+    {% end %}
+  end
+end
+
+define_fsm(CompilerJob, [
+  {:idle, :parse, :analyzing},
+  {:analyzing, :codegen, :linking},
+  {:linking, :finish, :ready},
+])
+
+job = CompilerJob.new(:idle)
+puts "Initial : #{job.state}"
+puts "Step 1  : #{job.parse!}"
+puts "Step 2  : #{job.codegen!}"
+puts "Step 3  : #{job.finish!}"
+`,
+    },
+  },
+  {
+    id: 'lapis_unified_fsm',
+    tier: 'macros_dsl',
+    category: 'dsl_builders_fsm',
+    label: 'Lapis Dual-Paradigm Unified fsm Macro (2-File)',
+    summary: 'Adapted from sol-vin/lapis (libgodot/fsm.cr): supports both Zero-Allocation Union Struct FSMs and Nested Symbol state blocks.',
+    tags: ['lapis', 'FSM', 'macro-nesting', 'multi-file'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "./lapis_fsm"
+
+# =============================================================================
+# PARADIGM A: Zero-Allocation Typed Union Struct FSM (Value-Type States!)
+# =============================================================================
+struct Idle; end
+record Dashing, vx : Float64, duration : Float64
+record Cooldown, remaining : Float64
+alias PilotState = Idle | Dashing | Cooldown
+
+class PilotController
+  getter log = [] of String
+
+  fsm PilotState, initial: Idle.new do
+    on_enter Dashing do |s|
+      @log << "ENTER Dashing(vx=#{s.vx}, dur=#{s.duration}s)"
+    end
+
+    on_exit Dashing do |_s|
+      @log << "EXIT Dashing -> bleeding momentum"
+    end
+
+    on_enter Cooldown do |s|
+      @log << "ENTER Cooldown(#{s.remaining}s)"
+    end
+  end
+end
+
+pilot = PilotController.new
+pilot.transition_to(Dashing.new(480.0, 0.25))
+pilot.transition_to(Cooldown.new(0.6))
+puts "=== Paradigm A: Zero-Allocation Union Struct FSM ==="
+puts "  Active Type : #{pilot.state.class} (#{pilot.state.inspect})"
+pilot.log.each { |l| puts "  * #{l}" }
+
+# =============================================================================
+# PARADIGM B: Nested Symbol Macro FSM (fsm :mode -> state :name -> enter/update/exit)
+# =============================================================================
+class DroneSentinel
+  property distance_m : Float64 = 35.0
+  property heat : Float64 = 0.0
+
+  fsm :mode, initial: :patrol do
+    state :patrol do
+      enter { puts "  [Drone] -> :patrol (scanning perimeter)" }
+      update do |dt|
+        @distance_m -= 20.0 * dt
+        transition_to(:engage) if @distance_m <= 18.0
+      end
+      exit { puts "  [Drone] <- leaving :patrol (target at #{@distance_m}m)" }
+    end
+
+    state :engage do
+      enter { puts "  [Drone] -> :engage (weapons hot!)" }
+      update do |dt|
+        @heat += 60.0 * dt
+        transition_to(:vent) if @heat >= 50.0
+      end
+      exit { puts "  [Drone] <- leaving :engage (heat=#{@heat})" }
+    end
+
+    state :vent do
+      enter { puts "  [Drone] -> :vent (radiators open)" }
+      update { |dt| @heat = Math.max(0.0, @heat - 40.0 * dt) }
+    end
+  end
+end
+
+puts "\\n=== Paradigm B: Nested Symbol Macro FSM ==="
+drone = DroneSentinel.new
+drone.on_mode_changed { |old_s, new_s| puts "  [Hook] #{old_s} => #{new_s}" }
+4.times { drone.update_state(0.5) }
+puts "  Final Drone : mode=#{drone.mode}, heat=#{drone.heat}, time_in_state=#{drone.time_in_state}s"
+`,
+      'lapis_fsm.cr': `# Adapted from sol-vin/lapis (src/libgodot/fsm.cr):
+# Nested 'state' macro + dual-paradigm 'fsm' macro inspecting AST node type!
+
+macro state(name, &block)
+  {% s_name = name.id %}
+  {% enter_body = nil %}
+  {% update_body = nil %}
+  {% update_arg = "_dt".id %}
+  {% exit_body = nil %}
+  {% stmts = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
+  {% for expr in stmts %}
+    {% if expr.is_a?(Call) %}
+      {% if expr.name.stringify == "enter" && expr.block %}
+        {% enter_body = expr.block.body %}
+      {% elsif expr.name.stringify == "update" && expr.block %}
+        {% update_body = expr.block.body %}
+        {% update_arg = expr.block.args[0].id if !expr.block.args.empty? %}
+      {% elsif expr.name.stringify == "exit" && expr.block %}
+        {% exit_body = expr.block.body %}
+      {% end %}
+    {% end %}
+  {% end %}
+
+  private def _on_enter_{{s_name}} : Nil
+    {{enter_body}}
+  end
+
+  private def _on_update_{{s_name}}({{update_arg}} : Float64) : Nil
+    {{update_body}}
+  end
+
+  private def _on_exit_{{s_name}} : Nil
+    {{exit_body}}
+  end
+end
+
+macro fsm(target_or_union, initial, &block)
+  {% if target_or_union.is_a?(SymbolLiteral) %}
+    {% var_name = target_or_union.id %}
+    getter {{var_name}} : Symbol = {{initial}}
+    getter previous_{{var_name}} : Symbol? = nil
+    getter time_in_state : Float64 = 0.0
+    @_{{var_name}}_init : Bool = false
+    @_{{var_name}}_hooks = [] of Proc(Symbol, Symbol, Nil)
+
+    def on_{{var_name}}_changed(&cb : Symbol, Symbol -> Nil) : Nil
+      @_{{var_name}}_hooks << cb
+    end
+
+    {% states = [] of ASTNode %}
+    {% if block %}
+      {{block.body}}
+      {% stmts = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
+      {% for expr in stmts %}
+        {% if expr.is_a?(Call) && expr.name.stringify == "state" %}
+          {% states << expr.args[0] %}
+        {% end %}
+      {% end %}
+    {% end %}
+
+    def transition_to(next_s : Symbol) : Bool
+      return false if @_{{var_name}}_init && @{{var_name}} == next_s
+      old_s = @{{var_name}}
+      if @_{{var_name}}_init
+        case old_s
+        {% for s in states %}
+        when {{s}} then _on_exit_{{s.id}}
+        {% end %}
+        end
+      end
+      @previous_{{var_name}} = old_s if @_{{var_name}}_init
+      @{{var_name}} = next_s
+      @time_in_state = 0.0
+      was_init = @_{{var_name}}_init
+      @_{{var_name}}_init = true
+      case next_s
+      {% for s in states %}
+      when {{s}} then _on_enter_{{s.id}}
+      {% end %}
+      end
+      @_{{var_name}}_hooks.each(&.call(old_s, next_s)) if was_init
+      true
+    end
+
+    def update_state(dt : Float64) : Nil
+      transition_to(@{{var_name}}) unless @_{{var_name}}_init
+      @time_in_state += dt
+      case @{{var_name}}
+      {% for s in states %}
+      when {{s}} then _on_update_{{s.id}}(dt)
+      {% end %}
+      end
+    end
+  {% else %}
+    getter state : {{target_or_union}} = {{initial}}
+    {% enter_arms = [] of Tuple(ASTNode, ASTNode) %}
+    {% exit_arms = [] of Tuple(ASTNode, ASTNode) %}
+    {% other_stmts = [] of ASTNode %}
+    {% if block %}
+      {% stmts = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
+      {% for expr in stmts %}
+        {% if expr.is_a?(Call) && expr.name.stringify == "on_enter" && expr.block %}
+          {% enter_arms << {expr.args[0], expr.block} %}
+        {% elsif expr.is_a?(Call) && expr.name.stringify == "on_exit" && expr.block %}
+          {% exit_arms << {expr.args[0], expr.block} %}
+        {% else %}
+          {% other_stmts << expr %}
+        {% end %}
+      {% end %}
+    {% end %}
+    {% for s in other_stmts %}{{s}}{% end %}
+
+    def transition_to(new_s : {{target_or_union}}) : Nil
+      old_s = @state
+      {% if !exit_arms.empty? %}
+        case old_s
+        {% for arm in exit_arms %}
+        when {{arm[0]}}
+          {% if !arm[1].args.empty? %}{{arm[1].args[0].id}} = old_s{% end %}
+          {{arm[1].body}}
+        {% end %}
+        end
+      {% end %}
+      @state = new_s
+      {% if !enter_arms.empty? %}
+        case new_s
+        {% for arm in enter_arms %}
+        when {{arm[0]}}
+          {% if !arm[1].args.empty? %}{{arm[1].args[0].id}} = new_s{% end %}
+          {{arm[1].body}}
+        {% end %}
+        end
+      {% end %}
+    end
+  {% end %}
+end
+`,
+    },
+  },
+  {
+    id: 'hierarchical_hfsm_guards_dsl',
+    tier: 'macros_dsl',
+    category: 'dsl_builders_fsm',
+    label: 'Hierarchical Guarded State Machine (HFSM) Builder',
+    summary: 'Custom nested state-hierarchy builder with Lowest-Common-Ancestor exit/enter ordering and parent catch-all guards.',
+    tags: ['FSM', 'builder', 'DSL', 'architecture'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `class ReactorContext
+  property core_temp_c : Float64 = 310.0
+  property coolant_ok : Bool = true
+  getter trace = [] of String
+
+  def record!(msg : String) : Nil
+    @trace << msg
+    nil
+  end
+end
+
+class HfsmNode
+  getter id : Symbol
+  getter parent : Symbol?
+  getter enter_cb : (ReactorContext -> Nil)?
+  getter exit_cb : (ReactorContext -> Nil)?
+
+  def initialize(@id, @parent, @enter_cb = nil, @exit_cb = nil); end
+end
+
+record HfsmRule,
+  event : Symbol,
+  from : Symbol,
+  to : Symbol,
+  guard : (ReactorContext -> Bool)?,
+  label : String
+
+class HfsmBuilder
+  getter nodes = {} of Symbol => HfsmNode
+  getter rules = [] of HfsmRule
+  @parent_stack = [] of Symbol
+
+  def state(id : Symbol,
+            enter : (ReactorContext -> Nil)? = nil,
+            exit : (ReactorContext -> Nil)? = nil,
+            &) : Nil
+    @nodes[id] = HfsmNode.new(id, @parent_stack.last?, enter, exit)
+    @parent_stack << id
+    with self yield
+    @parent_stack.pop
+  end
+
+  def state(id : Symbol,
+            enter : (ReactorContext -> Nil)? = nil,
+            exit : (ReactorContext -> Nil)? = nil) : Nil
+    @nodes[id] = HfsmNode.new(id, @parent_stack.last?, enter, exit)
+  end
+
+  def on(event : Symbol, from : Symbol, to : Symbol,
+         note : String = "",
+         guard : (ReactorContext -> Bool)? = nil) : Nil
+    @rules << HfsmRule.new(event, from, to, guard, note)
+  end
+end
+
+class HfsmRuntime
+  getter current : Symbol
+
+  def initialize(@nodes : Hash(Symbol, HfsmNode), @rules : Array(HfsmRule), initial : Symbol, @ctx : ReactorContext)
+    @current = initial
+    ancestry(initial).reverse_each do |s|
+      @nodes[s].enter_cb.try(&.call(@ctx))
+    end
+  end
+
+  # Returns [leaf, parent, root, ...]
+  def ancestry(s : Symbol) : Array(Symbol)
+    chain = [] of Symbol
+    cur : Symbol? = s
+    while id = cur
+      chain << id
+      cur = @nodes[id].parent
+    end
+    chain
+  end
+
+  def dispatch(event : Symbol) : Bool
+    active_chain = ancestry(@current)
+    # Match innermost state first, bubbling up to parent superstates!
+    active_chain.each do |candidate_from|
+      @rules.each do |r|
+        next unless r.event == event && r.from == candidate_from
+        if g = r.guard
+          next unless g.call(@ctx)
+        end
+        transition_lca(@current, r.to)
+        return true
+      end
+    end
+    false
+  end
+
+  private def transition_lca(from_s : Symbol, to_s : Symbol) : Nil
+    from_anc = ancestry(from_s)
+    to_anc = ancestry(to_s)
+    lca = from_anc.find { |a| to_anc.includes?(a) }
+
+    # Exit from current leaf up to (but excluding) LCA
+    from_anc.each do |s|
+      break if s == lca
+      @nodes[s].exit_cb.try(&.call(@ctx))
+    end
+
+    # Enter from below LCA down to target leaf
+    enter_list = [] of Symbol
+    to_anc.each do |s|
+      break if s == lca
+      enter_list << s
+    end
+    enter_list.reverse_each { |s| @nodes[s].enter_cb.try(&.call(@ctx)) }
+    @current = to_s
+  end
+end
+
+def build_hfsm(&) : HfsmBuilder
+  builder = HfsmBuilder.new
+  with builder yield
+  builder
+end
+
+b = build_hfsm do
+  state(:operational,
+    enter: ->(c : ReactorContext) { c.record!(">> enter :operational") },
+    exit: ->(c : ReactorContext) { c.record!("<< exit :operational") }
+  ) do
+    state(:standby,
+      enter: ->(c : ReactorContext) { c.record!("  >> enter :standby") },
+      exit: ->(c : ReactorContext) { c.record!("  << exit :standby") }
+    )
+    state(:generating,
+      enter: ->(c : ReactorContext) { c.record!("  >> enter :generating") },
+      exit: ->(c : ReactorContext) { c.record!("  << exit :generating") }
+    )
+  end
+
+  state(:scram_lockout,
+    enter: ->(c : ReactorContext) { c.record!(">> ENTER :scram_lockout (CONTROL RODS DROPPED)") }
+  )
+
+  on(:ignite, from: :standby, to: :generating,
+    note: "coolant must be nominal",
+    guard: ->(c : ReactorContext) { c.coolant_ok && c.core_temp_c < 500.0 })
+
+  # Parent superstate rule: catches :thermal_trip from ANY child of :operational!
+  on(:thermal_trip, from: :operational, to: :scram_lockout,
+    note: "temp >= 750C",
+    guard: ->(c : ReactorContext) { c.core_temp_c >= 750.0 })
+end
+
+ctx = ReactorContext.new
+fsm = HfsmRuntime.new(b.nodes, b.rules, :standby, ctx)
+
+puts "1) Initial ancestry : #{fsm.ancestry(fsm.current).join(" < ")}"
+fsm.dispatch(:ignite)
+puts "2) After :ignite    : state=#{fsm.current} | temp=#{ctx.core_temp_c}C (thermal_trip accepted?=#{fsm.dispatch(:thermal_trip)})"
+ctx.core_temp_c = 812.0
+puts "3) Temp=812C trip   : accepted?=#{fsm.dispatch(:thermal_trip)} -> state=#{fsm.current}"
+puts "\\n=== Hierarchical LCA Entry/Exit Trace ==="
+ctx.trace.each { |line| puts "  #{line}" }
+`,
+    },
+  },
+  {
+    id: 'lapis_celestine_builders',
+    tier: 'macros_dsl',
+    category: 'dsl_builders_fsm',
+    label: 'Lapis / Celestine Context-Receiver Builders (3-File)',
+    summary: 'Adapted from sol-vin/lapis (celestine/dsl/builder.cr): mutable DSL contexts freezing into validated immutable domain structs.',
+    tags: ['lapis', 'builder', 'DSL', 'multi-file'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "./celestine_dsl"
+
+hero = Celestine.character do |c|
+  c.codename = "Warden-Vesper"
+  c.move_speed = 9.4
+  c.air_control = 0.72
+  c.max_stamina = 135.0
+  c.dash_cost = 24.0
+end
+
+hammer = Celestine.weapon_action("Seismic Shatter") do |w|
+  w.windup_ms = 180
+  w.active_ms = 95
+  w.poise_damage = 68.0
+  w.stamina_cost = 32.0
+end
+
+layer = Celestine.layer(3) do |l|
+  l.title = "Hollow Phosphate Spire"
+  l.gravity_scale = 0.88
+  l.hazard_dps = 6.5
+end
+
+encounter = Celestine.encounter("spire_gate_ambush", layer: layer.number) do |e|
+  e.music_cue = "ost_crystalline_pulse"
+  e.spawn("Quartz Stalker", x: -8.0, y: 0.0, z: 14.0, elite: false)
+  e.spawn("Obsidian Sentinel", x: 0.0, y: 1.5, z: 22.0, elite: true)
+  e.spawn("Quartz Stalker", x: 8.0, y: 0.0, z: 14.0, elite: false)
+end
+
+puts "=== Celestine Frozen Value-Struct Profiles ==="
+puts "Character : #{hero.codename} | speed=#{hero.move_speed}m/s | dashes_per_bar=#{hero.max_consecutive_dashes}"
+puts "Action    : #{hammer.name} | frame_window=#{hammer.total_ms}ms | poise_dmg=#{hammer.poise_damage}"
+puts "Layer ##{layer.number}  : #{layer.title} (gravity=#{layer.gravity_scale}g, hazard=#{layer.hazard_dps} dps)"
+puts "Encounter : #{encounter.id} [layer=#{encounter.layer}, cue=#{encounter.music_cue}, elites=#{encounter.elite_count}/#{encounter.spawns.size}]"
+encounter.spawns.each do |sp|
+  tag = sp.elite ? "[ELITE]" : "[MOB]  "
+  puts "  #{tag} #{sp.archetype.ljust(18)} @ (#{sp.x}, #{sp.y}, #{sp.z})"
+end
+`,
+      'profiles.cr': `# Immutable runtime structs produced by Celestine's mutable builder contexts
+module Celestine
+  record CharacterProfile,
+    codename : String,
+    move_speed : Float64,
+    air_control : Float64,
+    max_stamina : Float64,
+    dash_cost : Float64 do
+    def max_consecutive_dashes : Int32
+      (max_stamina / dash_cost).floor.to_i
+    end
+  end
+
+  record WeaponActionProfile,
+    name : String,
+    windup_ms : Int32,
+    active_ms : Int32,
+    poise_damage : Float64,
+    stamina_cost : Float64 do
+    def total_ms : Int32
+      windup_ms + active_ms
+    end
+  end
+
+  record LayerProfile,
+    number : Int32,
+    title : String,
+    gravity_scale : Float64,
+    hazard_dps : Float64
+
+  record SpawnEntry,
+    archetype : String,
+    x : Float64,
+    y : Float64,
+    z : Float64,
+    elite : Bool
+
+  record EncounterSpec,
+    id : String,
+    layer : Int32,
+    music_cue : String,
+    spawns : Array(SpawnEntry) do
+    def elite_count : Int32
+      spawns.count(&.elite)
+    end
+  end
+end
+`,
+      'celestine_dsl.cr': `# Adapted from sol-vin/lapis (src/celestine/dsl/builder.cr)
+require "./profiles"
+
+module Celestine
+  class CharacterBuilder
+    property codename : String = "Unnamed"
+    property move_speed : Float64 = 7.5
+    property air_control : Float64 = 0.5
+    property max_stamina : Float64 = 100.0
+    property dash_cost : Float64 = 25.0
+
+    def build : CharacterProfile
+      raise ArgumentError.new("dash_cost must be > 0") if @dash_cost <= 0
+      CharacterProfile.new(@codename, @move_speed, @air_control.clamp(0.0, 1.0), @max_stamina, @dash_cost)
+    end
+  end
+
+  class WeaponActionBuilder
+    property windup_ms : Int32 = 120
+    property active_ms : Int32 = 60
+    property poise_damage : Float64 = 25.0
+    property stamina_cost : Float64 = 15.0
+
+    def initialize(@name : String); end
+
+    def build : WeaponActionProfile
+      WeaponActionProfile.new(@name, @windup_ms, @active_ms, @poise_damage, @stamina_cost)
+    end
+  end
+
+  class LayerBuilder
+    property title : String = "Untitled Layer"
+    property gravity_scale : Float64 = 1.0
+    property hazard_dps : Float64 = 0.0
+
+    def initialize(@number : Int32); end
+
+    def build : LayerProfile
+      LayerProfile.new(@number, @title, @gravity_scale, @hazard_dps)
+    end
+  end
+
+  class EncounterBuilder
+    property music_cue : String = "ambient_default"
+    @spawns = [] of SpawnEntry
+
+    def initialize(@id : String, @layer : Int32); end
+
+    def spawn(archetype : String, *, x : Float64, y : Float64, z : Float64, elite : Bool = false) : self
+      @spawns << SpawnEntry.new(archetype, x, y, z, elite)
+      self
+    end
+
+    def build : EncounterSpec
+      raise ArgumentError.new("Encounter '#{@id}' must define >= 1 spawn") if @spawns.empty?
+      EncounterSpec.new(@id, @layer, @music_cue, @spawns.dup)
+    end
+  end
+
+  def self.character(&block : CharacterBuilder -> Nil) : CharacterProfile
+    ctx = CharacterBuilder.new
+    yield ctx
+    ctx.build
+  end
+
+  def self.weapon_action(name : String, &block : WeaponActionBuilder -> Nil) : WeaponActionProfile
+    ctx = WeaponActionBuilder.new(name)
+    yield ctx
+    ctx.build
+  end
+
+  def self.layer(number : Int32, &block : LayerBuilder -> Nil) : LayerProfile
+    ctx = LayerBuilder.new(number)
+    yield ctx
+    ctx.build
+  end
+
+  def self.encounter(id : String, *, layer : Int32 = 1, &block : EncounterBuilder -> Nil) : EncounterSpec
+    ctx = EncounterBuilder.new(id, layer)
+    yield ctx
+    ctx.build
+  end
+end
+`,
+    },
+  },
+  {
+    id: 'hierarchical_ui_tree_builder',
+    tier: 'macros_dsl',
+    category: 'dsl_builders_fsm',
+    label: 'Declarative UI Box-Tree Builder (with ... yield + Macros)',
+    summary: 'Combines macro-generated widget helpers with nested with ... yield scopes to lay out multi-column Unicode cards.',
+    tags: ['builder', 'DSL', 'macros', 'TUI'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `# Declarative UI component tree builder combining 'with child yield' implicit
+# receivers and a macro widget-tag generator!
+
+class UiCardBuilder
+  getter title : String
+  getter lines = [] of String
+
+  def initialize(@title : String)
+  end
+
+  macro def_widgets(*specs)
+    {% for sp in specs %}
+      def {{sp[0].id}}(label : String, value : String) : Nil
+        @lines << "{{sp[1].id}} #{label}: #{value}"
+      end
+    {% end %}
+  end
+
+  def_widgets(
+    {:metric, "•"},
+    {:status, "◆"},
+    {:tag, "#"}
+  )
+
+  def divider : Nil
+    @lines << "────────────────────────"
+  end
+
+  def render(col_width : Int32) : Array(String)
+    inner = col_width - 2
+    out = [] of String
+    hdr = " #{@title} "
+    out << "┌" + hdr.ljust(inner, '─')[0, inner] + "┐"
+    @lines.each do |ln|
+      clipped = ln.size > inner - 2 ? ln[0, inner - 2] : ln
+      out << "│ " + clipped.ljust(inner - 2) + " │"
+    end
+    out << "└" + ("─" * inner) + "┘"
+    out
+  end
+end
+
+class UiRowBuilder
+  getter cards = [] of UiCardBuilder
+
+  def card(title : String, &block) : Nil
+    c = UiCardBuilder.new(title)
+    with c yield
+    @cards << c
+  end
+end
+
+class UiPanelBuilder
+  getter rows = [] of UiRowBuilder
+  getter footers = [] of String
+
+  def initialize(@heading : String, @width : Int32 = 60)
+  end
+
+  def row(&block) : Nil
+    r = UiRowBuilder.new
+    with r yield
+    @rows << r
+  end
+
+  def footer(note : String) : Nil
+    @footers << note
+  end
+
+  def to_s(io : IO) : Nil
+    inner = @width - 2
+    io << "╔" << ("═" * inner) << "╗\\n"
+    io << "║ " << @heading.ljust(inner - 2) << " ║\\n"
+    io << "╠" << ("═" * inner) << "╣\\n"
+
+    @rows.each do |r|
+      next if r.cards.empty?
+      gap = 2
+      col_w = ((inner - 2) - gap * (r.cards.size - 1)) // r.cards.size
+      rendered = r.cards.map(&.render(col_w))
+      max_h = rendered.max_of(&.size)
+      max_h.times do |line_idx|
+        joined = rendered.map { |col| col[line_idx]? || (" " * col_w) }.join(" " * gap)
+        io << "║ " << joined.ljust(inner - 2) << " ║\\n"
+      end
+    end
+
+    unless @footers.empty?
+      io << "╟" << ("─" * inner) << "╢\\n"
+      @footers.each do |f|
+        io << "║ " << f.ljust(inner - 2) << " ║\\n"
+      end
+    end
+    io << "╚" << ("═" * inner) << "╝"
+  end
+end
+
+def ui_panel(heading : String, width : Int32 = 60, &block) : String
+  panel = UiPanelBuilder.new(heading, width)
+  with panel yield
+  panel.to_s
+end
+
+dashboard = ui_panel("WAVELLITE // DECLARATIVE UI TREE BUILDER", width: 62) do
+  row do
+    card("03 // MACROS & DSL") do
+      metric("Categories", "4 Tracks")
+      status("Hygiene", "%gensym OK")
+      divider
+      tag("Source", "sol-vin/lapis")
+    end
+
+    card("WASM SANDBOX") do
+      metric("Compiler", "Crystal 1.20")
+      status("Backend", "LLVM 24 + LLD")
+      divider
+      tag("Target", "wasm32-pic")
+    end
+  end
+
+  footer("Built declaratively via nested 'with ... yield' builders")
+end
+
+puts dashboard
+`,
+    },
+  },
+  {
+    id: 'fluent_sql_query_builder_dsl',
+    tier: 'macros_dsl',
+    category: 'dsl_builders_fsm',
+    label: 'Type-Safe Schema Macro & Fluent SQL Query Builder (2-File)',
+    summary: 'Schema macro generates typed column operators (&, |, >=, in_list) compiling to parameterized SQL and in-memory execution.',
+    tags: ['DSL', 'builder', 'SQL', 'multi-file'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "./sql_dsl"
+
+def_table Minerals, "minerals" do
+  col id : Int32
+  col name : String
+  col system : String
+  col mohs : Float64
+end
+
+dataset = [
+  Minerals::Row.new(1, "Wavellite", "Orthorhombic", 3.5),
+  Minerals::Row.new(2, "Topaz", "Orthorhombic", 8.0),
+  Minerals::Row.new(3, "Tourmaline", "Trigonal", 7.5),
+  Minerals::Row.new(4, "Gypsum", "Monoclinic", 2.0),
+  Minerals::Row.new(5, "Tanzanite", "Orthorhombic", 6.5),
+]
+
+# Strongly-typed operator AST built from macro-generated column descriptors!
+predicate = (Minerals.mohs >= 3.5) &
+            Minerals.system.in_list(["Orthorhombic", "Trigonal"]) &
+            (Minerals.name != "Topaz")
+
+query = SqlQuery.from(Minerals.table_name)
+  .project(Minerals.name, Minerals.system, Minerals.mohs)
+  .where(predicate)
+  .order_by(Minerals.mohs, :desc)
+  .limit(3)
+
+sql_text, bind_params = query.to_sql
+
+puts "=== Parameterized SQL Output ==="
+puts "  SQL    : #{sql_text}"
+puts "  Params : #{bind_params.inspect}"
+
+puts "\\n=== In-Memory Evaluation of Identical Predicate AST ==="
+matched = dataset
+  .select { |row| Minerals.eval_pred(predicate, row) }
+  .sort_by { |row| -row.mohs }
+  .first(3)
+
+matched.each do |r|
+  puts "  ##{r.id} #{r.name.ljust(12)} | #{r.system.ljust(13)} | Mohs #{r.mohs}"
+end
+`,
+      'sql_dsl.cr': `alias SqlVal = Int32 | Float64 | String | Bool
+
+abstract class PredExpr
+  abstract def to_sql(params : Array(SqlVal)) : String
+
+  def &(rhs : PredExpr) : PredExpr
+    BoolJoinExpr.new("AND", self, rhs)
+  end
+
+  def |(rhs : PredExpr) : PredExpr
+    BoolJoinExpr.new("OR", self, rhs)
+  end
+end
+
+class CmpExpr(T) < PredExpr
+  getter table : String, col_name : String, op : String, rhs : T
+
+  def initialize(@table, @col_name, @op, @rhs); end
+
+  def to_sql(params : Array(SqlVal)) : String
+    params << @rhs.as(SqlVal)
+    "#{@table}.#{@col_name} #{@op} $#{params.size}"
+  end
+end
+
+class InListExpr(T) < PredExpr
+  getter table : String, col_name : String, values : Array(T)
+
+  def initialize(@table, @col_name, @values); end
+
+  def to_sql(params : Array(SqlVal)) : String
+    placeholders = @values.map do |v|
+      params << v.as(SqlVal)
+      "$#{params.size}"
+    end
+    "#{@table}.#{@col_name} IN (#{placeholders.join(", ")})"
+  end
+end
+
+class BoolJoinExpr < PredExpr
+  getter logic : String, left : PredExpr, right : PredExpr
+
+  def initialize(@logic, @left, @right); end
+
+  def to_sql(params : Array(SqlVal)) : String
+    "(#{@left.to_sql(params)} #{@logic} #{@right.to_sql(params)})"
+  end
+end
+
+struct TypedCol(T)
+  getter table : String
+  getter name : String
+
+  def initialize(@table : String, @name : String); end
+
+  def full_name : String; "#{@table}.#{@name}"; end
+  def ==(v : T) : PredExpr; CmpExpr(T).new(@table, @name, "=", v); end
+  def !=(v : T) : PredExpr; CmpExpr(T).new(@table, @name, "!=", v); end
+  def >=(v : T) : PredExpr; CmpExpr(T).new(@table, @name, ">=", v); end
+  def <=(v : T) : PredExpr; CmpExpr(T).new(@table, @name, "<=", v); end
+  def in_list(list : Array(T)) : PredExpr; InListExpr(T).new(@table, @name, list); end
+end
+
+class SqlQuery
+  @cols = [] of String
+  @where_expr : PredExpr? = nil
+  @order_clause : String? = nil
+  @limit_n : Int32? = nil
+
+  def self.from(table : String) : SqlQuery
+    new(table)
+  end
+
+  def initialize(@table : String); end
+
+  def project(*cols) : self
+    cols.each { |c| @cols << c.full_name }
+    self
+  end
+
+  def where(expr : PredExpr) : self
+    @where_expr = expr
+    self
+  end
+
+  def order_by(col, dir : Symbol = :asc) : self
+    @order_clause = "#{col.full_name} #{dir == :desc ? "DESC" : "ASC"}"
+    self
+  end
+
+  def limit(n : Int32) : self
+    @limit_n = n
+    self
+  end
+
+  def to_sql : {String, Array(SqlVal)}
+    params = [] of SqlVal
+    proj = @cols.empty? ? "*" : @cols.join(", ")
+    sql = String.build do |io|
+      io << "SELECT " << proj << " FROM " << @table
+      if w = @where_expr
+        io << " WHERE " << w.to_sql(params)
+      end
+      if ord = @order_clause
+        io << " ORDER BY " << ord
+      end
+      if lim = @limit_n
+        params << lim
+        io << " LIMIT $" << params.size
+      end
+    end
+    {sql, params}
+  end
+end
+
+macro def_table(schema_name, sql_table, &block)
+  {% stmts = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
+  {% cols = [] of ASTNode %}
+  {% for s in stmts %}
+    {% if s.is_a?(Call) && s.name.stringify == "col" && s.args[0].is_a?(TypeDeclaration) %}
+      {% cols << s.args[0] %}
+    {% end %}
+  {% end %}
+
+  module {{schema_name}}
+    record Row, {% for c, idx in cols %}{{c.var.id}} : {{c.type}}{% if idx < cols.size - 1 %}, {% end %}{% end %}
+
+    def self.table_name : String
+      {{sql_table}}
+    end
+
+    {% for c in cols %}
+      def self.{{c.var.id}} : TypedCol({{c.type}})
+        TypedCol({{c.type}}).new({{sql_table}}, {{c.var.stringify}})
+      end
+    {% end %}
+
+    def self.eval_pred(expr : PredExpr, row : Row) : Bool
+      case expr
+      when BoolJoinExpr
+        expr.logic == "AND" ? (eval_pred(expr.left, row) && eval_pred(expr.right, row)) : (eval_pred(expr.left, row) || eval_pred(expr.right, row))
+      {% for c in cols %}
+      when CmpExpr({{c.type}})
+        if expr.col_name == {{c.var.stringify}}
+          lhs = row.{{c.var.id}}
+          rhs = expr.rhs
+          case expr.op
+          when "="  then return lhs == rhs
+          when "!=" then return lhs != rhs
+          {% if c.type.stringify == "Int32" || c.type.stringify == "Float64" %}
+          when ">=" then return lhs >= rhs
+          when "<=" then return lhs <= rhs
+          {% end %}
+          end
+        end
+        false
+      when InListExpr({{c.type}})
+        expr.col_name == {{c.var.stringify}} ? expr.values.includes?(row.{{c.var.id}}) : false
+      {% end %}
+      else
+        false
+      end
+    end
+  end
+end
+`,
+    },
+  },
+
+  // ===========================================================================
+  // TIER 04 // WHOLE PROGRAMS & APPS — 13. COMPLETE APPLICATIONS, VMS & VISUALS (7)
+  // ===========================================================================
+  {
+    id: 'lapis_tactical_encounter_sim',
+    tier: 'programs',
+    category: 'prog_apps',
+    label: 'Lapis ECS, FSM & FrameArena Boss Encounter Sim (4-File)',
+    summary: 'Complete 4-file Lapis gameplay engine combining signal_bus, nested FSMs, zero-allocation FrameArena AoE queries, and scenario builders.',
+    tags: ['lapis', 'FSM', 'FrameArena', 'multi-file'],
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'main.cr': `require "colorize"
+require "./encounter_builder"
+
+Colorize.enabled = true
+
+sim = EncounterDSL.scenario("Geode Sanctum // Wavellite Warden", arena_bytes: 4_096) do
+  hero "Vesper", x: 0.0, hp: 140, attack_power: 34
+  hero "Kael", x: 3.5, hp: 115, attack_power: 28
+  boss "Wavellite Warden", x: 2.0, hp: 220, cleave_radius: 4.5
+end
+
+puts "◆ #{sim.title}".colorize(:light_cyan).bold
+sim.run_ticks(6)
+
+puts "\\n=== Post-Encounter Telemetry ===".colorize(:light_green).bold
+puts "  Outcome          : #{sim.boss.hp == 0 ? "VICTORY (Boss Shattered)" : "IN_PROGRESS (Boss HP=#{sim.boss.hp})"}"
+puts "  Boss Final Phase : #{sim.boss.stance}"
+puts "  Signal Events    : #{BattleBus.instance.total_events}"
+puts "  FrameArena Peak  : #{sim.arena.peak_bytes}B / #{sim.arena.capacity}B (retained_after_tick=#{sim.arena.offset}B)"
+`,
+      'lapis_runtime.cr': `# Core Lapis macro & memory primitives: signal_bus, nested fsm, and FrameArena
+class BusTopic(*T)
+  @subs = [] of Proc(*T, Nil)
+  def on(&b : *T -> Nil) : Nil; @subs << b; end
+  def emit(*args : *T) : Nil; @subs.each(&.call(*args)); end
+end
+
+macro signal_bus(name, &block)
+  class {{name.id}}
+    @@inst : {{name.id}}? = nil
+    def self.instance : {{name.id}}; @@inst ||= new; end
+    property total_events : Int32 = 0
+
+    macro event(decl)
+      \\{% if decl.is_a?(Call) %}
+        \\{% ename = decl.name.id %}
+        \\{% ptypes = decl.args.map(&.type) %}
+        @_ev_\\{{ename}} = BusTopic(\\{{ptypes.splat}}).new
+        def \\{{ename}} : BusTopic(\\{{ptypes.splat}}); @_ev_\\{{ename}}; end
+      \\{% end %}
+    end
+
+    {{yield}}
+  end
+end
+
+macro boss_state(name, &block)
+  {% enter_b = nil %}
+  {% step_b = nil %}
+  {% stmts = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
+  {% for e in stmts %}
+    {% if e.is_a?(Call) && e.name.stringify == "enter" && e.block %}
+      {% enter_b = e.block.body %}
+    {% elsif e.is_a?(Call) && e.name.stringify == "step" && e.block %}
+      {% step_b = e.block.body %}
+    {% end %}
+  {% end %}
+  private def _enter_{{name.id}} : Nil; {{enter_b}}; end
+  private def _step_{{name.id}} : Nil; {{step_b}}; end
+end
+
+macro boss_fsm(field, initial, &block)
+  getter {{field.id}} : Symbol = {{initial}}
+  @_fsm_ready = false
+  {% states = [] of ASTNode %}
+  {{block.body}}
+  {% stmts = block.body.is_a?(Expressions) ? block.body.expressions : [block.body] %}
+  {% for e in stmts %}
+    {% if e.is_a?(Call) && e.name.stringify == "boss_state" %}
+      {% states << e.args[0] %}
+    {% end %}
+  {% end %}
+
+  def shift_to(next_s : Symbol) : Nil
+    return if @_fsm_ready && @{{field.id}} == next_s
+    was_ready = @_fsm_ready
+    old_s = @{{field.id}}
+    @{{field.id}} = next_s
+    @_fsm_ready = true
+    case next_s
+    {% for s in states %}
+    when {{s}} then _enter_{{s.id}}
+    {% end %}
+    end
+    if was_ready
+      BattleBus.instance.total_events += 1
+      BattleBus.instance.stance_changed.emit(old_s, next_s)
+    end
+  end
+
+  def step_fsm! : Nil
+    shift_to(@{{field.id}}) unless @_fsm_ready
+    case @{{field.id}}
+    {% for s in states %}
+    when {{s}} then _step_{{s.id}}
+    {% end %}
+    end
+  end
+end
+
+class MiniFrameArena
+  getter capacity : Int32
+  getter offset : Int32 = 0
+  getter peak_bytes : Int32 = 0
+
+  def initialize(@capacity : Int32)
+    @mem = Pointer(UInt8).malloc(@capacity)
+  end
+
+  def slice(type : T.class, n : Int32) : Slice(T) forall T
+    align = alignof(T)
+    aligned = (@offset + align - 1) & ~(align - 1)
+    bytes = sizeof(T) * n
+    raise "Arena OOM" if aligned + bytes > @capacity
+    @offset = aligned + bytes
+    @peak_bytes = @offset if @offset > @peak_bytes
+    ptr = (@mem + aligned).as(Pointer(T))
+    ptr.clear(n)
+    Slice.new(ptr, n)
+  end
+
+  def tick! : Nil
+    @offset = 0
+  end
+end
+
+signal_bus BattleBus do
+  event stance_changed(from : Symbol, to : Symbol)
+  event hit_landed(source : String, target : String, dmg : Int32, target_hp : Int32)
+end
+`,
+      'combatants.cr': `require "./lapis_runtime"
+
+class HeroUnit
+  getter name : String
+  property x : Float64
+  property hp : Int32
+  getter max_hp : Int32
+  getter attack_power : Int32
+
+  def initialize(@name, @x, @hp, @attack_power)
+    @max_hp = @hp
+  end
+
+  def alive? : Bool; @hp > 0; end
+end
+
+class WardenBoss
+  getter name : String
+  property x : Float64
+  property hp : Int32
+  getter max_hp : Int32
+  getter cleave_radius : Float64
+  @charge_ticks : Int32 = 0
+
+  def initialize(@name, @x, @hp, @cleave_radius)
+    @max_hp = @hp
+  end
+
+  def take_damage(attacker : String, raw_dmg : Int32) : Nil
+    return if @hp <= 0
+    # Staggered bosses take 1.5x vulnerability damage!
+    actual = stance == :staggered ? (raw_dmg * 3) // 2 : raw_dmg
+    @hp = Math.max(0, @hp - actual)
+    BattleBus.instance.total_events += 1
+    BattleBus.instance.hit_landed.emit(attacker, @name, actual, @hp)
+    shift_to(:shattered) if @hp == 0
+  end
+
+  boss_fsm :stance, initial: :guarding do
+    boss_state :guarding do
+      enter { @charge_ticks = 0 }
+      step do
+        @charge_ticks += 1
+        shift_to(:telegraph_cleave) if @charge_ticks >= 1
+      end
+    end
+
+    boss_state :telegraph_cleave do
+      enter { }
+      step { shift_to(:unleash_cleave) }
+    end
+
+    boss_state :unleash_cleave do
+      enter { }
+      step { shift_to(:staggered) }
+    end
+
+    boss_state :staggered do
+      enter { @charge_ticks = 0 }
+      step do
+        @charge_ticks += 1
+        shift_to(:guarding) if @charge_ticks >= 2
+      end
+    end
+
+    boss_state :shattered do
+      enter { }
+      step { }
+    end
+  end
+end
+`,
+      'encounter_builder.cr': `require "colorize"
+require "./combatants"
+
+class EncounterSimulation
+  getter title : String
+  getter heroes : Array(HeroUnit)
+  getter boss : WardenBoss
+  getter arena : MiniFrameArena
+
+  def initialize(@title, @heroes, @boss, arena_bytes : Int32)
+    @arena = MiniFrameArena.new(arena_bytes)
+    wire_telemetry!
+  end
+
+  private def wire_telemetry! : Nil
+    BattleBus.instance.stance_changed.on do |old_s, new_s|
+      puts "    [FSM] Boss stance: #{old_s} -> #{new_s}".colorize(:yellow)
+    end
+    BattleBus.instance.hit_landed.on do |src, dst, dmg, rem_hp|
+      puts "    [HIT] #{src} -> #{dst} (-#{dmg} HP, rem=#{rem_hp})".colorize(:white)
+    end
+  end
+
+  def run_ticks(count : Int32) : Nil
+    count.times do |t|
+      break if @boss.hp <= 0
+      puts "\\n  [Tick #{t + 1}] Boss(#{@boss.hp}/#{@boss.max_hp} HP, stance=#{@boss.stance})".colorize(:cyan)
+      @boss.step_fsm!
+
+      # Zero-allocation spatial distance query inside per-tick FrameArena!
+      in_range_indices = @arena.slice(Int32, @heroes.size)
+      hit_count = 0
+      @heroes.each_with_index do |h, idx|
+        next unless h.alive?
+        if (h.x - @boss.x).abs <= @boss.cleave_radius
+          in_range_indices[hit_count] = idx
+          hit_count += 1
+        end
+      end
+
+      if @boss.stance == :unleash_cleave
+        hit_count.times do |i|
+          target = @heroes[in_range_indices[i]]
+          target.hp = Math.max(0, target.hp - 26)
+          BattleBus.instance.total_events += 1
+          BattleBus.instance.hit_landed.emit(@boss.name, target.name, 26, target.hp)
+        end
+      end
+
+      @heroes.each do |h|
+        break if @boss.hp <= 0
+        @boss.take_damage(h.name, h.attack_power) if h.alive?
+      end
+
+      @arena.tick!
+    end
+  end
+end
+
+module EncounterDSL
+  class Builder
+    getter heroes = [] of HeroUnit
+    @boss : WardenBoss? = nil
+
+    def hero(name : String, *, x : Float64, hp : Int32, attack_power : Int32) : Nil
+      @heroes << HeroUnit.new(name, x, hp, attack_power)
+    end
+
+    def boss(name : String, *, x : Float64, hp : Int32, cleave_radius : Float64) : Nil
+      @boss = WardenBoss.new(name, x, hp, cleave_radius)
+    end
+
+    def build_sim(title : String, arena_bytes : Int32) : EncounterSimulation
+      EncounterSimulation.new(title, @heroes, @boss.not_nil!, arena_bytes)
+    end
+  end
+
+  def self.scenario(title : String, *, arena_bytes : Int32 = 4_096, &block) : EncounterSimulation
+    b = Builder.new
+    with b yield
+    b.build_sim(title, arena_bytes)
+  end
+end
+`,
+    },
+  },
   {
     id: 'multifile',
     tier: 'programs',
