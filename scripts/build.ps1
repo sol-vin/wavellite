@@ -154,9 +154,14 @@ New-Item -ItemType Directory -Force -Path $DepsSrcRoot | Out-Null
 $RcoreWvSrc = Join-Path $RepoRoot "c_src\rcore_wavellite.c"
 $RaudioWvSrc = Join-Path $RepoRoot "c_src\raudio_wavellite.c"
 $CachedRaylib = Join-Path $CachedWasmDeps "libraylib.a"
+$CachedRaylibSha = Join-Path $CachedWasmDeps "libraylib.sha256"
 $RaylibSrc = Join-Path $DepsSrcRoot "raylib"
 
+$RaylibCustomHash = ((Get-FileHash -Algorithm SHA256 $RcoreWvSrc).Hash + ":" + (Get-FileHash -Algorithm SHA256 $RaudioWvSrc).Hash)
+$ExistingRaylibHash = if (Test-Path $CachedRaylibSha) { (Get-Content -Raw $CachedRaylibSha).Trim() } else { "" }
+
 $NeedRaylibBuild = $Force -or (-not (Test-Path $CachedRaylib)) `
+  -or ($ExistingRaylibHash -ne $RaylibCustomHash) `
   -or ((Get-Item $RcoreWvSrc).LastWriteTimeUtc -gt (Get-Item $CachedRaylib).LastWriteTimeUtc) `
   -or ((Get-Item $RaudioWvSrc).LastWriteTimeUtc -gt (Get-Item $CachedRaylib).LastWriteTimeUtc)
 
@@ -192,6 +197,7 @@ if (-not $NeedRaylibBuild) {
   Invoke-NativeChecked { & $Emar rcs "$OutRaylibA" @RaylibObjs } "Archiving libraylib.a failed"
   if (Test-Path $CachedWasmDeps) {
     Copy-Item -Force $OutRaylibA $CachedRaylib
+    Set-Content -Path $CachedRaylibSha -Value $RaylibCustomHash -NoNewline -Encoding ASCII
   }
 }
 
@@ -439,6 +445,7 @@ if ($NeedCompilerLink) {
 
   $ManifestObj = @{
     sha256 = $Sha256
+    kitSha256 = ((Get-FileHash -Algorithm SHA256 (Join-Path $DistWasmDir "web_link_kit.zip")).Hash.Substring(0, 16).ToLowerInvariant())
     rawBytes = $RawBytes
     gzBytes = $GzBytes
     hasGzip = $true
@@ -446,6 +453,12 @@ if ($NeedCompilerLink) {
   }
   ($ManifestObj | ConvertTo-Json -Depth 4) | Set-Content -Path (Join-Path $DistWasmDir "wasm_manifest.json") -Encoding UTF8
   Write-Host "[WavelliteBuild] Built wavellite_compiler.wasm.gz ($([Math]::Round($GzBytes / 1MB, 2)) MB compressed from $([Math]::Round($RawBytes / 1MB, 2)) MB, sha=$Sha256)"
+} elseif (Test-Path (Join-Path $DistWasmDir "wasm_manifest.json")) {
+  $ManifestPath = Join-Path $DistWasmDir "wasm_manifest.json"
+  $ManifestObj = Get-Content -Raw $ManifestPath | ConvertFrom-Json
+  $KitHash16 = ((Get-FileHash -Algorithm SHA256 (Join-Path $DistWasmDir "web_link_kit.zip")).Hash.Substring(0, 16).ToLowerInvariant())
+  $ManifestObj | Add-Member -NotePropertyName "kitSha256" -NotePropertyValue $KitHash16 -Force
+  ($ManifestObj | ConvertTo-Json -Depth 4) | Set-Content -Path $ManifestPath -Encoding UTF8
 }
 
 # 7. Compile Sandbox Runner MAIN_MODULE (`wavellite_runner.js` + `wavellite_runner.wasm`)

@@ -269,8 +269,9 @@ async function loadCompilerAssets(baseUrl) {
   }
 
   const tag = manifest.sha256 || 'dev';
+  const kitTag = manifest.kitSha256 || tag;
   const wasmCacheUrl = cache ? new URL('__wavellite_cache__/compiler-' + tag + '.wasm', baseUrl).href : '';
-  const kitCacheUrl = cache ? new URL('__wavellite_cache__/kit-' + tag + '.zip', baseUrl).href : '';
+  const kitCacheUrl = cache ? new URL('__wavellite_cache__/kit-' + kitTag + '.zip', baseUrl).href : '';
   const jsCacheUrl = cache ? new URL('__wavellite_cache__/compiler-' + tag + '.js', baseUrl).href : '';
 
   if (cache) {
@@ -749,6 +750,10 @@ async function handleWorkerMessage(data) {
             'qoa',
             'rl',
             'Gui',
+            'wavellite_raudio_',
+            'OnSendAudioDataToDevice',
+            'ReadAudioBufferFrames',
+            'MixAudioFrames',
           ];
           const candidateExact = [
             '__crystal_wasm_fiber_trampoline',

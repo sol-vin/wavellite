@@ -38,7 +38,9 @@ if (typeof window === 'undefined') {
       dest === 'document' ||
       dest === 'iframe' ||
       dest === 'worker' ||
-      dest === 'sharedworker';
+      dest === 'sharedworker' ||
+      dest === 'audioworklet' ||
+      dest === 'paintworklet';
 
     if (!needsIsolationHeaders) {
       return;

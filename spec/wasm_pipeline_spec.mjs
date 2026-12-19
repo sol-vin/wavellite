@@ -332,7 +332,7 @@ async function main() {
       binaryen.clearPassArguments();
       binaryen.setDebugInfo(!release);
       const bMod = binaryen.readBinary(userWasm);
-      const candidatePrefixes = ['GC_', '_Z', 'adl_', 'OPL3_', 'ma_', 'drwav_', 'drmp3_', 'drflac_', 'stb_vorbis_', 'stbi_', 'jar_', 'qoa', 'rl', 'Gui'];
+      const candidatePrefixes = ['GC_', '_Z', 'adl_', 'OPL3_', 'ma_', 'drwav_', 'drmp3_', 'drflac_', 'stb_vorbis_', 'stbi_', 'jar_', 'qoa', 'rl', 'Gui', 'wavellite_raudio_', 'OnSendAudioDataToDevice', 'ReadAudioBufferFrames', 'MixAudioFrames'];
       const candidateExact = ['__crystal_wasm_fiber_trampoline', 'platform_get_mem', '__crystal_once'];
       const matched = new Set();
       let needsFpCastEmu = false;
@@ -398,6 +398,10 @@ async function main() {
     const boundPorts = [];
     const outChunks = [];
     const errChunks = [];
+    let dsoAudioPump = null;
+    let audioEstEndMs = 0;
+    let audioSampleRate = 44100;
+    const audioStats = { initCount: 0, pushedFrames: 0, pushedChunks: 0, peak: 0 };
 
     globalThis.__wavelliteHost = {
       ptySetMode(r, e) { ptyRaw = r | 0; ptyEcho = e | 0; return 0; },
@@ -419,9 +423,20 @@ async function main() {
         return copied;
       },
       waitMs(ms) {
+        if (dsoAudioPump && audioStats.initCount > 0) {
+          try { dsoAudioPump(); } catch (_) {}
+        }
         if (ms > 0) {
           const sab = new SharedArrayBuffer(4);
-          Atomics.wait(new Int32Array(sab), 0, 0, Math.min(ms, 20));
+          let rem = Math.min(ms, 40);
+          while (rem > 0) {
+            const sl = Math.min(rem, 10);
+            Atomics.wait(new Int32Array(sab), 0, 0, sl);
+            rem -= sl;
+            if (dsoAudioPump && audioStats.initCount > 0) {
+              try { dsoAudioPump(); } catch (_) {}
+            }
+          }
         }
         return 0;
       },
@@ -431,6 +446,33 @@ async function main() {
       netPollPacket() { return null; },
       netUiSend() {},
       netUiClose() {},
+      audioInit(sr) {
+        audioSampleRate = (sr | 0) > 0 ? (sr | 0) : 44100;
+        audioEstEndMs = performance.now();
+        audioStats.initCount++;
+        return 0;
+      },
+      audioClose() {
+        audioEstEndMs = 0;
+      },
+      audioQueuedFrames() {
+        const now = performance.now();
+        if (audioEstEndMs <= now) return 0;
+        return Math.round(((audioEstEndMs - now) / 1000) * audioSampleRate);
+      },
+      audioPushPcm(interleavedF32, frameCount, sr) {
+        const frames = frameCount | 0;
+        const rate = (sr | 0) > 0 ? (sr | 0) : audioSampleRate;
+        const now = performance.now();
+        if (audioEstEndMs < now) audioEstEndMs = now;
+        audioEstEndMs += (frames / rate) * 1000;
+        audioStats.pushedFrames += frames;
+        audioStats.pushedChunks++;
+        for (let i = 0; i < interleavedF32.length; i++) {
+          const a = Math.abs(interleavedF32[i]);
+          if (a > audioStats.peak) audioStats.peak = a;
+        }
+      },
     };
 
     activeEnvHook = {
@@ -496,6 +538,9 @@ async function main() {
     const lib = runnerMod.LDSO.loadedLibsByName['/tmp/user_program.wasm'];
     const entryFn = lib.exports.__wavellite_user_entry;
     assert.equal(typeof entryFn, 'function', '__wavellite_user_entry must be exported');
+    if (typeof lib.exports.wavellite_raudio_pump === 'function') {
+      dsoAudioPump = lib.exports.wavellite_raudio_pump;
+    }
 
     const dsoStart = lastCapturedMemoryBase >>> 0;
     const dsoEnd = (dsoStart + dsoMemSize) >>> 0;
@@ -523,6 +568,7 @@ async function main() {
         throw err;
       }
     } finally {
+      dsoAudioPump = null;
       activeEnvHook = null;
       globalThis.__wavelliteHost = null;
       runnerMod.stackRestore(sp);
@@ -534,6 +580,7 @@ async function main() {
       diags: diags.slice(),
       stagesCount: stages.length,
       boundPorts,
+      audioStats,
       stdout: Buffer.from(outChunks).toString('utf8'),
       stderr: Buffer.from(errChunks).toString('utf8'),
       exitCode,
@@ -836,6 +883,25 @@ async function main() {
         fun vector2_add = Vector2Add(v1 : Vector2, v2 : Vector2) : Vector2
         fun color_from_hsv = ColorFromHSV(hue : Float32, saturation : Float32, value : Float32) : Color
         fun check_collision_circle_rec = CheckCollisionCircleRec(center : Vector2, radius : Float32, rec : Rectangle) : Bool
+
+        struct AudioStream
+          buffer : Void*
+          processor : Void*
+          sample_rate : UInt32
+          sample_size : UInt32
+          channels : UInt32
+        end
+
+        fun init_audio_device = InitAudioDevice : Void
+        fun close_audio_device = CloseAudioDevice : Void
+        fun set_master_volume = SetMasterVolume(vol : Float32) : Void
+        fun get_master_volume = GetMasterVolume : Float32
+        fun set_audio_stream_buffer_size_default = SetAudioStreamBufferSizeDefault(size : Int32) : Void
+        fun load_audio_stream = LoadAudioStream(sample_rate : UInt32, sample_size : UInt32, channels : UInt32) : AudioStream
+        fun unload_audio_stream = UnloadAudioStream(stream : AudioStream) : Void
+        fun play_audio_stream = PlayAudioStream(stream : AudioStream) : Void
+        fun is_audio_stream_processed = IsAudioStreamProcessed(stream : AudioStream) : Bool
+        fun update_audio_stream = UpdateAudioStream(stream : AudioStream, data : Void*, frame_count : Int32) : Void
       end
 
       lib LibAdlProbe
@@ -880,6 +946,26 @@ async function main() {
       pcm = Slice(Int16).new(4096, 0_i16)
       gen = LibAdlProbe.adl_generate(dev, pcm.size, pcm.to_unsafe)
       peak = pcm.max_of(&.abs)
+
+      # Stream real OPL3 PCM through RAudio AudioStream with SetMasterVolume(10.0) across multiple sleep ticks
+      LibRayAbiProbe.init_audio_device
+      LibRayAbiProbe.set_master_volume(10.0_f32)
+      vol_ok = (LibRayAbiProbe.get_master_volume - 10.0_f32).abs < 0.01_f32
+      LibRayAbiProbe.set_audio_stream_buffer_size_default(512)
+      stream = LibRayAbiProbe.load_audio_stream(44100_u32, 16_u32, 2_u32)
+      LibRayAbiProbe.play_audio_stream(stream)
+      stream_buf = Slice(Int16).new(512 * 2, 0_i16)
+      stream_updates = 0
+      18.times do
+        while LibRayAbiProbe.is_audio_stream_processed(stream)
+          LibAdlProbe.adl_generate(dev, stream_buf.size, stream_buf.to_unsafe)
+          LibRayAbiProbe.update_audio_stream(stream, stream_buf.to_unsafe.as(Void*), 512)
+          stream_updates += 1
+        end
+        sleep 15.milliseconds
+      end
+      LibRayAbiProbe.unload_audio_stream(stream)
+      LibRayAbiProbe.close_audio_device
       LibAdlProbe.adl_close(dev)
 
       require "digest/sha256"
@@ -921,13 +1007,18 @@ async function main() {
       sha1_ok = Digest::SHA1.hexdigest("abc") == "a9993e364706816aba3e25717850c26c9cd0d89d"
       md5_ok = Digest::MD5.hexdigest("abc") == "900150983cd24fb0d6963f7d28e17f72"
 
-      puts "STAMP=#{BUILD_STAMP.ends_with?("UTC")}|VEC=#{v.x.to_i},#{v.y.to_i}|HSV=#{c.r},#{c.g},#{c.b},#{c.a}|HIT=#{hit}|ISO=#{iso_val}:#{eager_ok}|DIGEST=#{sha256_ok && sha512_ok && sha1_ok && md5_ok}|ADL=#{!adl_ver.empty?}:#{gen}:#{peak > 0}"
+      puts "STAMP=#{BUILD_STAMP.ends_with?("UTC")}|VEC=#{v.x.to_i},#{v.y.to_i}|HSV=#{c.r},#{c.g},#{c.b},#{c.a}|HIT=#{hit}|ISO=#{iso_val}:#{eager_ok}|DIGEST=#{sha256_ok && sha512_ok && sha1_ok && md5_ok}|ADL=#{!adl_ver.empty?}:#{gen}:#{peak > 0}|VOL10=#{vol_ok}|STREAM=#{stream_updates >= 10}"
     `,
   });
   assert.equal(rayAbiRes.buildRc, 0, 'Raylib/ADLMIDI ABI build failed: ' + JSON.stringify(rayAbiRes.diags));
   assert.equal(rayAbiRes.exitCode, 0, 'Raylib/ADLMIDI ABI stderr: ' + rayAbiRes.stderr);
-  assert.equal(rayAbiRes.stdout.trim(), 'STAMP=true|VEC=20,10|HSV=0,255,0,255|HIT=true|ISO=77:true|DIGEST=true|ADL=true:4096:true');
-  console.log('        Raylib 6.0 + ADLMIDI OPL3 + Wasm32 Struct-Return ABI + doo-cr v0.2.0 Shims + Pure-Crystal Digests OK.');
+  assert.equal(
+    rayAbiRes.stdout.trim().split('\n').pop(),
+    'STAMP=true|VEC=20,10|HSV=0,255,0,255|HIT=true|ISO=77:true|DIGEST=true|ADL=true:4096:true|VOL10=true|STREAM=true'
+  );
+  assert.ok(rayAbiRes.audioStats.pushedFrames >= 8192, `Expected >= 8192 continuously streamed RAudio frames, got ${JSON.stringify(rayAbiRes.audioStats)}`);
+  assert.ok(rayAbiRes.audioStats.peak > 0.08, `Expected amplified SetMasterVolume(10.0) OPL3 PCM peak > 0.08, got ${JSON.stringify(rayAbiRes.audioStats)}`);
+  console.log(`        Raylib 6.0 + RAudio Continuous Stream (${rayAbiRes.audioStats.pushedFrames} frames, peak=${rayAbiRes.audioStats.peak.toFixed(3)}) + ADLMIDI OPL3 + doo-cr v0.2.0 Shims OK.`);
   }
 
   // 11. Compile & Execute EVERY Deterministic Built-In Example in `web/js/examples.js`!

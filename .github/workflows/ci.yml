@@ -165,8 +165,9 @@ jobs:
           path: |
             ~/.cache/wavellite/llvm-24-emscripten
             ~/.cache/wavellite/wasm-deps
-          key: wavellite-llvm24-emsdk-${{ runner.os }}-${{ steps.meta.outputs.emsdk_version }}-v3
+          key: wavellite-llvm24-emsdk-${{ runner.os }}-${{ steps.meta.outputs.emsdk_version }}-v4-${{ hashFiles('c_src/rcore_wavellite.c', 'c_src/raudio_wavellite.c') }}
           restore-keys: |
+            wavellite-llvm24-emsdk-${{ runner.os }}-${{ steps.meta.outputs.emsdk_version }}-
             wavellite-llvm24-emsdk-${{ runner.os }}-
 
       - name: Restore Prebuilt Toolchain SDK Release (Fast Path)

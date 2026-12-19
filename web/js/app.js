@@ -116,6 +116,23 @@ const FB_TOUCH_BASE = 160;
 const FB_KEYDOWN_BYTE_OFFSET = 1024;
 const FB_QUEUE_MASK = 63;
 
+// SharedArrayBuffer WebAudio Stereo Float32 Ring (65,536 frames = ~1.48s @ 44.1 kHz)
+const AUDIO_WRITE_FRAME = 0;
+const AUDIO_READ_FRAME = 1;
+const AUDIO_SAMPLE_RATE = 2;
+const AUDIO_WORKLET_ACTIVE = 3;
+const AUDIO_UNDERRUNS = 4;
+const AUDIO_STREAM_OPEN = 5;
+const AUDIO_PUSHED_FRAMES = 6;
+const AUDIO_CONSUMED_FRAMES = 7;
+const AUDIO_PUSHED_PEAK_Q15 = 8;
+const AUDIO_OUTPUT_PEAK_Q15 = 9;
+const AUDIO_HEARTBEAT_QUANTUM = 10;
+const AUDIO_FALLBACK_MODE = 11;
+const AUDIO_HEADER_BYTES = 64;
+const AUDIO_RING_FRAMES = 65536;
+const AUDIO_SAB_BYTES = AUDIO_HEADER_BYTES + AUDIO_RING_FRAMES * 2 * 4;
+
 // Browser KeyboardEvent.code -> Raylib::KeyboardKey (Raylib 6.0 values)
 const DOM_CODE_TO_RAYLIB_KEY = Object.freeze({
   Space: 32,
@@ -563,10 +580,19 @@ let activeNetRing = null;
 let activeFbSab = null;
 let activeFbCtrl = null;
 let activeFbKeyDown = null;
+let activeAudioSab = null;
+let activeAudioCtrl = null;
+let lastAudioCtrl = null;
 let fbCanvasCtx = null;
 let fbAudioCtx = null;
 let fbAudioGain = null;
+let fbAudioWorkletNode = null;
+let fbAudioWorkletLoadPromise = null;
+let fbAudioWorkletFailed = false;
 let fbAudioNextTime = 0;
+let fbFallbackPushedFrames = 0;
+let fbFallbackConsumedFrames = 0;
+let fbFallbackPeakQ15 = 0;
 let fbFpsWindowStartMs = 0;
 let fbFpsWindowFrames = 0;
 
@@ -1082,32 +1108,147 @@ function readActiveXtermBufferText() {
 // -----------------------------------------------------------------------------
 // Raylib WebGL2 Framebuffer UI, `fbSab` Input & WebAudio Stereo PCM Engine
 // -----------------------------------------------------------------------------
+function syncFbAudioButtonUI() {
+  if (!el.btnFbAudio) return;
+  if (state.fbAudioMuted) {
+    el.btnFbAudio.textContent = '[ AUDIO: OFF ]';
+    el.btnFbAudio.classList.remove('active');
+    return;
+  }
+  if (fbAudioCtx && fbAudioCtx.state === 'suspended' && state.busyMode === 'running') {
+    el.btnFbAudio.textContent = '[ AUDIO: CLICK TO UNMUTE ]';
+    el.btnFbAudio.classList.add('active');
+    return;
+  }
+  el.btnFbAudio.textContent = '[ AUDIO: ON ]';
+  el.btnFbAudio.classList.add('active');
+}
+
+function attachAudioSabToWorklet() {
+  if (!fbAudioWorkletNode || !activeAudioSab) return;
+  try {
+    fbAudioWorkletNode.port.postMessage({
+      type: 'audio-sab',
+      audioSab: activeAudioSab,
+    });
+  } catch (_) {}
+}
+
+function detachAudioWorklet() {
+  if (!fbAudioWorkletNode) return;
+  try {
+    fbAudioWorkletNode.port.postMessage({ type: 'detach' });
+  } catch (_) {}
+}
+
+function resumeFbAudioIfSuspended() {
+  if (fbAudioCtx && fbAudioCtx.state === 'suspended' && !state.fbAudioMuted) {
+    fbAudioCtx
+      .resume()
+      .then(() => syncFbAudioButtonUI())
+      .catch(() => {});
+  }
+}
+
 function ensureFbAudioContext(sampleRate = 44100) {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return null;
-  if (fbAudioCtx && fbAudioCtx.state !== 'closed') {
-    if (fbAudioCtx.state === 'suspended') {
-      fbAudioCtx.resume().catch(() => {});
-    }
-    return fbAudioCtx;
-  }
-  try {
-    fbAudioCtx = new AudioCtx({ sampleRate });
-  } catch (_) {
+  if (!fbAudioCtx || fbAudioCtx.state === 'closed') {
+    fbAudioWorkletNode = null;
+    fbAudioWorkletLoadPromise = null;
     try {
-      fbAudioCtx = new AudioCtx();
-    } catch (_e) {
-      return null;
+      fbAudioCtx = new AudioCtx({ sampleRate, latencyHint: 'interactive' });
+    } catch (_) {
+      try {
+        fbAudioCtx = new AudioCtx({ sampleRate });
+      } catch (_e1) {
+        try {
+          fbAudioCtx = new AudioCtx();
+        } catch (_e2) {
+          return null;
+        }
+      }
+    }
+    fbAudioGain = fbAudioCtx.createGain();
+    fbAudioGain.gain.value = state.fbAudioMuted ? 0.0 : 1.0;
+    fbAudioGain.connect(fbAudioCtx.destination);
+    fbAudioNextTime = fbAudioCtx.currentTime;
+    fbAudioCtx.addEventListener('statechange', () => {
+      const running = fbAudioCtx && fbAudioCtx.state === 'running';
+      if (!running && activeAudioCtrl) {
+        try {
+          Atomics.store(activeAudioCtrl, AUDIO_WORKLET_ACTIVE, 0);
+        } catch (_) {}
+      }
+      syncFbAudioButtonUI();
+    });
+  }
+
+  if (fbAudioCtx.state === 'suspended' && !state.fbAudioMuted) {
+    fbAudioCtx
+      .resume()
+      .then(() => syncFbAudioButtonUI())
+      .catch(() => {});
+  }
+
+  if (!fbAudioWorkletNode && !fbAudioWorkletLoadPromise && !fbAudioWorkletFailed) {
+    if (fbAudioCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined' && canUseSab()) {
+      const ctxRef = fbAudioCtx;
+      fbAudioWorkletLoadPromise = ctxRef.audioWorklet
+        .addModule('./js/wavellite_audio.worklet.js')
+        .then(() => {
+          if (ctxRef !== fbAudioCtx || ctxRef.state === 'closed') return;
+          fbAudioWorkletNode = new AudioWorkletNode(ctxRef, 'wavellite-audio-processor', {
+            numberOfInputs: 0,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+          });
+          fbAudioWorkletNode.connect(fbAudioGain);
+          attachAudioSabToWorklet();
+          syncFbAudioButtonUI();
+        })
+        .catch((err) => {
+          console.warn('[WavelliteAudio] AudioWorklet unavailable, using BufferSource fallback:', err);
+          fbAudioWorkletFailed = true;
+          if (activeAudioCtrl) {
+            try {
+              Atomics.store(activeAudioCtrl, AUDIO_FALLBACK_MODE, 1);
+            } catch (_) {}
+          }
+        });
+    } else {
+      fbAudioWorkletFailed = true;
+      if (activeAudioCtrl) {
+        try {
+          Atomics.store(activeAudioCtrl, AUDIO_FALLBACK_MODE, 1);
+        } catch (_) {}
+      }
     }
   }
-  fbAudioGain = fbAudioCtx.createGain();
-  fbAudioGain.gain.value = state.fbAudioMuted ? 0.0 : 1.0;
-  fbAudioGain.connect(fbAudioCtx.destination);
-  fbAudioNextTime = fbAudioCtx.currentTime;
-  if (fbAudioCtx.state === 'suspended') {
-    fbAudioCtx.resume().catch(() => {});
-  }
+
+  syncFbAudioButtonUI();
   return fbAudioCtx;
+}
+
+function getFbAudioStats() {
+  const ctrl = activeAudioCtrl || lastAudioCtrl;
+  const writeFrame = ctrl ? Atomics.load(ctrl, AUDIO_WRITE_FRAME) : 0;
+  const readFrame = ctrl ? Atomics.load(ctrl, AUDIO_READ_FRAME) : 0;
+  return {
+    ctxState: fbAudioCtx ? fbAudioCtx.state : 'uninitialized',
+    ctxSampleRate: fbAudioCtx ? fbAudioCtx.sampleRate : 0,
+    muted: Boolean(state.fbAudioMuted),
+    workletReady: Boolean(fbAudioWorkletNode),
+    workletActive: ctrl ? Atomics.load(ctrl, AUDIO_WORKLET_ACTIVE) === 1 : false,
+    streamOpen: ctrl ? Atomics.load(ctrl, AUDIO_STREAM_OPEN) === 1 : false,
+    streamSampleRate: ctrl ? Atomics.load(ctrl, AUDIO_SAMPLE_RATE) : 0,
+    pushedFrames: ctrl ? Atomics.load(ctrl, AUDIO_PUSHED_FRAMES) : fbFallbackPushedFrames,
+    consumedFrames: ctrl ? Atomics.load(ctrl, AUDIO_CONSUMED_FRAMES) : fbFallbackConsumedFrames,
+    queuedFrames: ctrl ? Math.max(0, writeFrame - readFrame) : 0,
+    pushedPeak: ctrl ? Atomics.load(ctrl, AUDIO_PUSHED_PEAK_Q15) / 32767 : fbFallbackPeakQ15 / 32767,
+    outputPeak: ctrl ? Atomics.load(ctrl, AUDIO_OUTPUT_PEAK_Q15) / 32767 : fbFallbackPeakQ15 / 32767,
+    underruns: ctrl ? Atomics.load(ctrl, AUDIO_UNDERRUNS) : 0,
+  };
 }
 
 function handleFbAudioPcm(pcmArrayBuffer, frameCount, sampleRate) {
@@ -1122,25 +1263,36 @@ function handleFbAudioPcm(pcmArrayBuffer, frameCount, sampleRate) {
   const audioBuf = ctx.createBuffer(2, frameCount, sr);
   const left = audioBuf.getChannelData(0);
   const right = audioBuf.getChannelData(1);
+  let peakAbs = 0.0;
   for (let i = 0; i < frameCount; i++) {
-    left[i] = interleaved[i * 2];
-    right[i] = interleaved[i * 2 + 1];
+    const sL = interleaved[i * 2];
+    const sR = interleaved[i * 2 + 1];
+    left[i] = sL;
+    right[i] = sR;
+    const aL = sL < 0 ? -sL : sL;
+    const aR = sR < 0 ? -sR : sR;
+    if (aL > peakAbs) peakAbs = aL;
+    if (aR > peakAbs) peakAbs = aR;
+  }
+
+  fbFallbackPushedFrames += frameCount;
+  if (peakAbs > 0) {
+    const q15 = Math.min(32767, Math.round(peakAbs * 32767));
+    if (q15 > fbFallbackPeakQ15) fbFallbackPeakQ15 = q15;
   }
 
   const now = ctx.currentTime;
   if (fbAudioNextTime < now + 0.004) {
-    fbAudioNextTime = now + 0.016;
+    fbAudioNextTime = now + 0.02;
   }
   const src = ctx.createBufferSource();
   src.buffer = audioBuf;
   src.connect(fbAudioGain);
+  src.onended = () => {
+    fbFallbackConsumedFrames += frameCount;
+  };
   src.start(fbAudioNextTime);
   fbAudioNextTime += frameCount / sr;
-
-  if (activeFbCtrl) {
-    const queuedFrames = Math.max(0, Math.round((fbAudioNextTime - now) * sr));
-    Atomics.store(activeFbCtrl, FB_AUDIO_QUEUED_FRAMES, queuedFrames);
-  }
 }
 
 function applyFramebufferViewportSizing() {
@@ -1289,6 +1441,7 @@ function initFramebufferPanel() {
   });
 
   el.fbCanvas.addEventListener('keydown', (ev) => {
+    resumeFbAudioIfSuspended();
     if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'Enter' || ev.key === 'r' || ev.key === 'R')) {
       return;
     }
@@ -1315,7 +1468,12 @@ function initFramebufferPanel() {
     el.fbCanvas.focus();
     ensureFbAudioContext();
     if (state.fbWantsPointerLock && document.pointerLockElement !== el.fbCanvas && el.fbCanvas.requestPointerLock) {
-      try { el.fbCanvas.requestPointerLock(); } catch (_) {}
+      try {
+        const lockPromise = el.fbCanvas.requestPointerLock();
+        if (lockPromise && typeof lockPromise.catch === 'function') {
+          lockPromise.catch(() => {});
+        }
+      } catch (_) {}
     }
     const pt = computeLogicalMouse(ev);
     pushFbMouseState({ x: pt.x, y: pt.y, buttons: ev.buttons, onScreen: true });
@@ -1410,14 +1568,24 @@ function initFramebufferPanel() {
   }
   if (el.btnFbAudio) {
     el.btnFbAudio.addEventListener('click', () => {
+      const ctx = ensureFbAudioContext();
+      if (!state.fbAudioMuted && ctx && ctx.state === 'suspended') {
+        ctx
+          .resume()
+          .then(() => syncFbAudioButtonUI())
+          .catch(() => {});
+        return;
+      }
       state.fbAudioMuted = !state.fbAudioMuted;
-      el.btnFbAudio.textContent = state.fbAudioMuted ? '[ AUDIO: OFF ]' : '[ AUDIO: ON ]';
-      el.btnFbAudio.classList.toggle('active', !state.fbAudioMuted);
       if (fbAudioGain) {
         fbAudioGain.gain.value = state.fbAudioMuted ? 0.0 : 1.0;
       }
+      syncFbAudioButtonUI();
     });
   }
+
+  window.addEventListener('pointerdown', () => resumeFbAudioIfSuspended(), { passive: true });
+  window.addEventListener('keydown', () => resumeFbAudioIfSuspended(), { passive: true });
   if (el.btnFbScreenshot) {
     el.btnFbScreenshot.addEventListener('click', () => {
       try {
@@ -2649,6 +2817,12 @@ function cleanupRunState({ preservePortHistory = false } = {}) {
   activeFbSab = null;
   activeFbCtrl = null;
   activeFbKeyDown = null;
+  if (activeAudioCtrl) {
+    lastAudioCtrl = activeAudioCtrl;
+  }
+  activeAudioSab = null;
+  activeAudioCtrl = null;
+  syncFbAudioButtonUI();
 }
 
 function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
@@ -2659,6 +2833,10 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
   state.ptyWaitingInput = false;
   state.lastRunHadFiberError = false;
   cleanupRunState({ preservePortHistory: false });
+  lastAudioCtrl = null;
+  fbFallbackPushedFrames = 0;
+  fbFallbackConsumedFrames = 0;
+  fbFallbackPeakQ15 = 0;
 
   if (fitAddon && xterm && !el.panelOutput.classList.contains('hidden')) {
     try { fitAddon.fit(); } catch (_) {}
@@ -2682,6 +2860,15 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
     activeFbCtrl = new Int32Array(activeFbSab, 0, 256);
     activeFbKeyDown = new Uint8Array(activeFbSab, FB_KEYDOWN_BYTE_OFFSET, 512);
     Atomics.store(activeFbCtrl, FB_FOCUSED, 1);
+
+    activeAudioSab = new SharedArrayBuffer(AUDIO_SAB_BYTES);
+    activeAudioCtrl = new Int32Array(activeAudioSab, 0, 16);
+    Atomics.store(activeAudioCtrl, AUDIO_SAMPLE_RATE, 44100);
+    if (fbAudioWorkletFailed) {
+      Atomics.store(activeAudioCtrl, AUDIO_FALLBACK_MODE, 1);
+    }
+    ensureFbAudioContext(44100);
+    attachAudioSabToWorklet();
   }
 
   state.fbFramesRendered = 0;
@@ -2951,6 +3138,7 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
       ptySab: activePtySab,
       netSab: activeNetSab,
       fbSab: activeFbSab,
+      audioSab: activeAudioSab,
       wasmBytes: wasmArrayBuffer,
     },
     [wasmArrayBuffer]
@@ -3036,6 +3224,7 @@ function triggerStop() {
   if (state.busyMode === 'running' && runnerWorker) {
     try { runnerWorker.terminate(); } catch (_) {}
     runnerWorker = null;
+    detachAudioWorklet();
     resetTerminalModes();
     cleanupRunState({ preservePortHistory: true });
     setBusy(null);
@@ -4003,7 +4192,12 @@ async function boot() {
       fps: state.fbFps,
       framesRendered: state.fbFramesRendered,
       title: state.fbTitle,
+      audio: getFbAudioStats(),
     }),
+    resumeAudio: () => {
+      const ctx = ensureFbAudioContext();
+      return ctx && ctx.state === 'suspended' ? ctx.resume() : Promise.resolve();
+    },
     openExamplesModal: (filterId) => examplesCtrl.openModal(filterId),
     resetExamplesFilters: () => examplesCtrl.resetAllFilters(),
     getExamplesCatalog: () => ({ tiers: EXAMPLE_TIERS, categories: EXAMPLE_CATEGORIES, examples: EXAMPLES }),

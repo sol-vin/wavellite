@@ -98,7 +98,14 @@ if [ ! -f "$WASM_DEPS_CACHE/libyaml.a" ]; then
   find "$BUILD_DIR/deps_src/libyaml-build" -name "libyaml.a" -exec cp {} "$WASM_DEPS_CACHE/libyaml.a" \;
 fi
 
+RAYLIB_CUSTOM_SHA="$(sha256sum "$REPO_ROOT/c_src/rcore_wavellite.c" "$REPO_ROOT/c_src/raudio_wavellite.c" | sha256sum | awk '{print $1}')"
+CACHED_RAYLIB_SHA=""
+if [ -f "$WASM_DEPS_CACHE/libraylib.sha256" ]; then
+  CACHED_RAYLIB_SHA="$(cat "$WASM_DEPS_CACHE/libraylib.sha256" | tr -d '[:space:]')"
+fi
+
 if [ ! -f "$WASM_DEPS_CACHE/libraylib.a" ] || \
+   [ "$CACHED_RAYLIB_SHA" != "$RAYLIB_CUSTOM_SHA" ] || \
    [ "$REPO_ROOT/c_src/rcore_wavellite.c" -nt "$WASM_DEPS_CACHE/libraylib.a" ] || \
    [ "$REPO_ROOT/c_src/raudio_wavellite.c" -nt "$WASM_DEPS_CACHE/libraylib.a" ]; then
   echo "[WavelliteBuild] Cross-compiling Raylib 6.0 (Worker OffscreenCanvas WebGL2 + WebAudio) for wasm32-emscripten..."
@@ -125,6 +132,7 @@ if [ ! -f "$WASM_DEPS_CACHE/libraylib.a" ] || \
     "$RAY_OBJ/rtextures.o" \
     "$RAY_OBJ/rtext.o" \
     "$RAY_OBJ/rmodels.o"
+  printf '%s' "$RAYLIB_CUSTOM_SHA" > "$WASM_DEPS_CACHE/libraylib.sha256"
 fi
 
 if [ ! -f "$WASM_DEPS_CACHE/libraygui.a" ]; then
@@ -351,6 +359,7 @@ em++ -O0 -sASSERTIONS=0 --profiling-funcs -fwasm-exceptions \
 
 RAW_BYTES=$(wc -c < "$DIST_WASM_DIR/wavellite_compiler.wasm" | tr -d ' ')
 SHA256=$(sha256sum "$DIST_WASM_DIR/wavellite_compiler.wasm" | awk '{print substr($1,1,16)}')
+KIT_SHA256=$(sha256sum "$DIST_WASM_DIR/web_link_kit.zip" | awk '{print substr($1,1,16)}')
 gzip -9 -c "$DIST_WASM_DIR/wavellite_compiler.wasm" > "$DIST_WASM_DIR/wavellite_compiler.wasm.gz"
 mv -f "$DIST_WASM_DIR/wavellite_compiler.wasm" "$BUILD_DIR/wavellite_compiler.wasm"
 GZ_BYTES=$(wc -c < "$DIST_WASM_DIR/wavellite_compiler.wasm.gz" | tr -d ' ')
@@ -358,6 +367,7 @@ GZ_BYTES=$(wc -c < "$DIST_WASM_DIR/wavellite_compiler.wasm.gz" | tr -d ' ')
 cat > "$DIST_WASM_DIR/wasm_manifest.json" <<EOF
 {
   "sha256": "$SHA256",
+  "kitSha256": "$KIT_SHA256",
   "rawBytes": $RAW_BYTES,
   "gzBytes": $GZ_BYTES,
   "hasGzip": true,

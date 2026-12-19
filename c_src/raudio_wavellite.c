@@ -47,6 +47,7 @@ void InitAudioDevice(void)
     AUDIO.System.device.playback.internalFormat = AUDIO_DEVICE_FORMAT;
     AUDIO.System.device.playback.internalChannels = AUDIO_DEVICE_CHANNELS;
     AUDIO.System.device.playback.internalSampleRate = AUDIO_DEVICE_SAMPLE_RATE;
+    AUDIO.System.device.playback.internalPeriodSizeInFrames = 512;
 
     wavellite_master_volume = 1.0f;
     AUDIO.System.isReady = true;
@@ -74,7 +75,6 @@ void CloseAudioDevice(void)
 void SetMasterVolume(float volume)
 {
     if (volume < 0.0f) volume = 0.0f;
-    else if (volume > 1.0f) volume = 1.0f;
     wavellite_master_volume = volume;
 }
 
@@ -83,9 +83,12 @@ float GetMasterVolume(void)
     return wavellite_master_volume;
 }
 
+__attribute__((export_name("wavellite_raudio_pump"), visibility("default")))
 void wavellite_raudio_pump(void)
 {
-    if (!AUDIO.System.isReady) return;
+    static bool in_pump = false;
+    if (in_pump || !AUDIO.System.isReady) return;
+    in_pump = true;
 
     bool anyActive = (AUDIO.mixedProcessor != NULL);
     if (!anyActive)
@@ -99,17 +102,22 @@ void wavellite_raudio_pump(void)
             }
         }
     }
-    if (!anyActive) return;
+    if (!anyActive)
+    {
+        in_pump = false;
+        return;
+    }
 
-    // Keep ~3072 stereo frames (~70 ms at 44.1 kHz) buffered on main-thread WebAudio
-    const int targetQueuedFrames = 3072;
+    // Keep ~6144 stereo frames (~139 ms at 44.1 kHz) buffered in the lock-free
+    // SharedArrayBuffer AudioWorklet ring so 15-30 FPS rendering never underruns.
+    const int targetQueuedFrames = 6144;
     const int chunkFrames = 512;
     int queued = wavellite_audio_queued_frames();
     if (queued < 0) queued = 0;
 
     float mixBuf[512 * 2];
     int safetyChunks = 0;
-    while (queued < targetQueuedFrames && safetyChunks < 8)
+    while (queued < targetQueuedFrames && safetyChunks < 16)
     {
         memset(mixBuf, 0, sizeof(mixBuf));
         OnSendAudioDataToDevice(&AUDIO.System.device, mixBuf, NULL, (ma_uint32)chunkFrames);
@@ -133,4 +141,6 @@ void wavellite_raudio_pump(void)
         queued += chunkFrames;
         safetyChunks++;
     }
+
+    in_pump = false;
 }

@@ -251,7 +251,31 @@ async function launchCdpBrowser(browserBin, userDataDir) {
     fs.writeFileSync(path.join(dir, filename), Buffer.from(snap.data, 'base64'));
   }
 
-  return { proc, ws, send, evaluate, waitFor, screenshot, uncaughtPageExceptions };
+  async function clickSelector(selector) {
+    const pt = await evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    })()`);
+    assert.ok(pt, `clickSelector: element not found for ${selector}`);
+    await send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x: pt.x,
+      y: pt.y,
+      button: 'left',
+      clickCount: 1,
+    });
+    await send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: pt.x,
+      y: pt.y,
+      button: 'left',
+      clickCount: 1,
+    });
+  }
+
+  return { proc, ws, send, evaluate, waitFor, screenshot, clickSelector, uncaughtPageExceptions };
 }
 
 const EXPECTED_OUTPUT_SNIPPETS = {
@@ -916,7 +940,7 @@ async function main() {
       { id: 'raylib_drawing_zoo', keys: ['Digit2', 'Digit3', 'Digit5', 'Digit1'], shot: 'wavellite_raylib_zoo.png' },
       { id: 'raylib_camera_particles', keys: ['KeyD', 'KeyW'], shot: null },
       { id: 'raylib_3d_orbital_scene', keys: ['ArrowRight'], shot: 'wavellite_raylib_3d.png' },
-      { id: 'raylib_raygui_workbench', keys: ['Digit1'], shot: 'wavellite_raygui_workbench.png' },
+      { id: 'raylib_raygui_workbench', keys: ['Digit1', 'Digit3'], shot: 'wavellite_raygui_workbench.png', checkAudio: true },
       { id: 'raylib_shader_canvas', keys: ['Digit2'], shot: 'wavellite_raylib_shader.png' },
     ];
 
@@ -929,12 +953,28 @@ async function main() {
         await cdp.evaluate(`document.getElementById('btn-run').click()`);
         await cdp.waitFor(`window.__wavelliteApp.getFramebufferStats().framesRendered >= 10`, 150000);
         console.log(`         ${item.id}: >= 10 frames rendered, sending input & probing pixels...`);
+        if (item.checkAudio) {
+          await cdp.clickSelector('#framebuffer-canvas');
+        }
         await cdp.evaluate(`window.__wavelliteApp.sendFramebufferMouse({ x: 380, y: 220, buttons: 0 })`);
         for (const code of item.keys) {
           await cdp.evaluate(`window.__wavelliteApp.sendFramebufferKey(${JSON.stringify(code)}, true)`);
           await new Promise((r) => setTimeout(r, 70));
           await cdp.evaluate(`window.__wavelliteApp.sendFramebufferKey(${JSON.stringify(code)}, false)`);
           await new Promise((r) => setTimeout(r, 90));
+        }
+        if (item.checkAudio) {
+          await cdp.waitFor(
+            `(() => {
+              const a = window.__wavelliteApp.getFramebufferStats().audio;
+              return a && a.ctxState === 'running' && a.pushedFrames >= 4096 && a.pushedPeak > 0.05 && a.consumedFrames > 0 && a.outputPeak > 0.05;
+            })()`,
+            10000
+          );
+          const audioSnap = await cdp.evaluate(`window.__wavelliteApp.getFramebufferStats().audio`);
+          console.log(
+            `         ${item.id} WebAudio verified: state=${audioSnap.ctxState}, worklet=${audioSnap.workletActive}, pushed=${audioSnap.pushedFrames} (peak=${audioSnap.pushedPeak.toFixed(3)}), consumed=${audioSnap.consumedFrames} (outPeak=${audioSnap.outputPeak.toFixed(3)})`
+          );
         }
         const pix = await probeCanvasNonBlack();
         assert.equal(pix.width, 800, `[${item.id}] Expected 800px framebuffer width`);
@@ -973,7 +1013,8 @@ async function main() {
       assert.equal(doomTitlePix.ok, true, `Expected rendered DOOM TITLEPIC pixels on canvas, got ${JSON.stringify(doomTitlePix)}`);
       await cdp.screenshot('wavellite_doom_title.png');
 
-      // Press Enter 5 times to enter DOOM menu -> New Game -> Knee-Deep in the Dead -> Hurt Me Plenty -> E1M1 Hangar!
+      // Trusted canvas click to unlock WebAudio, then press Enter 5 times through DOOM menu into E1M1 Hangar!
+      await cdp.clickSelector('#framebuffer-canvas');
       for (let step = 0; step < 5; step++) {
         await cdp.evaluate(`window.__wavelliteApp.sendFramebufferKey('Enter', true)`);
         await new Promise((r) => setTimeout(r, 90));
@@ -983,6 +1024,17 @@ async function main() {
       await new Promise((r) => setTimeout(r, 1400));
       const doomGamePix = await probeCanvasNonBlack();
       assert.equal(doomGamePix.ok, true, `Expected rendered DOOM E1M1 gameplay pixels on canvas, got ${JSON.stringify(doomGamePix)}`);
+      await cdp.waitFor(
+        `(() => {
+          const a = window.__wavelliteApp.getFramebufferStats().audio;
+          return a && a.ctxState === 'running' && a.pushedFrames >= 8192 && a.pushedPeak > 0.05 && a.consumedFrames >= 2048 && a.outputPeak > 0.05;
+        })()`,
+        12000
+      );
+      const doomAudio = await cdp.evaluate(`window.__wavelliteApp.getFramebufferStats().audio`);
+      console.log(
+        `         doom_doo_cr WebAudio verified: state=${doomAudio.ctxState}, worklet=${doomAudio.workletActive}, pushed=${doomAudio.pushedFrames} (peak=${doomAudio.pushedPeak.toFixed(3)}), consumed=${doomAudio.consumedFrames} (outPeak=${doomAudio.outputPeak.toFixed(3)})`
+      );
       await cdp.screenshot('wavellite_doom_gameplay.png');
 
       await cdp.evaluate(`document.getElementById('btn-stop').click()`);

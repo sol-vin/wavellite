@@ -67,6 +67,23 @@ const FB_TOUCH_BASE = 160;
 const FB_KEYDOWN_BYTE_OFFSET = 1024;
 const FB_QUEUE_MASK = 63;
 
+// WebAudio SharedArrayBuffer Int32 header + Stereo Float32 ring (65,536 frames)
+const AUDIO_WRITE_FRAME = 0;
+const AUDIO_READ_FRAME = 1;
+const AUDIO_SAMPLE_RATE = 2;
+const AUDIO_WORKLET_ACTIVE = 3;
+const AUDIO_UNDERRUNS = 4;
+const AUDIO_STREAM_OPEN = 5;
+const AUDIO_PUSHED_FRAMES = 6;
+const AUDIO_CONSUMED_FRAMES = 7;
+const AUDIO_PUSHED_PEAK_Q15 = 8;
+const AUDIO_OUTPUT_PEAK_Q15 = 9;
+const AUDIO_HEARTBEAT_QUANTUM = 10;
+const AUDIO_FALLBACK_MODE = 11;
+const AUDIO_HEADER_BYTES = 64;
+const AUDIO_RING_FRAMES = 65536;
+const AUDIO_RING_MASK = 65535;
+
 function readULEB128(bytes, state) {
   let result = 0;
   let shift = 0;
@@ -332,6 +349,17 @@ self.onmessage = async function (e) {
   const fbCtrl = hasFbSab ? new Int32Array(data.fbSab, 0, 256) : null;
   const fbKeyDown = hasFbSab ? new Uint8Array(data.fbSab, FB_KEYDOWN_BYTE_OFFSET, 512) : null;
 
+  const hasAudioSab = Boolean(
+    data.audioSab &&
+      typeof SharedArrayBuffer !== 'undefined' &&
+      data.audioSab instanceof SharedArrayBuffer &&
+      data.audioSab.byteLength >= AUDIO_HEADER_BYTES + AUDIO_RING_FRAMES * 2 * 4
+  );
+  const audioCtrl = hasAudioSab ? new Int32Array(data.audioSab, 0, 16) : null;
+  const audioRing = hasAudioSab
+    ? new Float32Array(data.audioSab, AUDIO_HEADER_BYTES, AUDIO_RING_FRAMES * 2)
+    : null;
+
   let fbGlCanvas = null;
   let fbGlCtx = null;
   let fbGlHandle = 0;
@@ -344,6 +372,25 @@ self.onmessage = async function (e) {
   let fbClipboard = '';
   let audioEstEndMs = 0;
   let audioSampleRate = 44100;
+  let audioStreamOpen = false;
+  let dsoAudioPump = null;
+  let lastWorkletQuantum = -1;
+  let lastWorkletAdvanceMs = 0;
+
+  function isAudioWorkletLive(now) {
+    if (!audioCtrl) return false;
+    if (Atomics.load(audioCtrl, AUDIO_FALLBACK_MODE) !== 0) return false;
+    const q = Atomics.load(audioCtrl, AUDIO_HEARTBEAT_QUANTUM);
+    if (q > 0 && q !== lastWorkletQuantum) {
+      lastWorkletQuantum = q;
+      lastWorkletAdvanceMs = now;
+    }
+    return (
+      Atomics.load(audioCtrl, AUDIO_WORKLET_ACTIVE) === 1 &&
+      q > 0 &&
+      now - lastWorkletAdvanceMs < 250
+    );
+  }
 
   let localRawMode = 0;
   let localEchoMode = 1;
@@ -528,17 +575,41 @@ self.onmessage = async function (e) {
     return cookedReadyPos < cookedReady.length ? 1 : 0;
   }
 
-  function waitOnSab(ms) {
-    if (ms <= 0) return 0;
+  function waitOnSabOnce(sliceMs) {
+    if (sliceMs <= 0) return 0;
     if (ptyCtrl && typeof Atomics !== 'undefined' && typeof Atomics.wait === 'function') {
       const seq = Atomics.load(ptyCtrl, PTY_SEQ);
-      Atomics.wait(ptyCtrl, PTY_SEQ, seq, ms);
+      Atomics.wait(ptyCtrl, PTY_SEQ, seq, sliceMs);
       checkCtrlCInterrupt();
       return 0;
     }
-    // Non-SAB fallback busy-sleep capped cleanly
-    const end = performance.now() + ms;
+    const end = performance.now() + sliceMs;
     while (performance.now() < end) {}
+    return 0;
+  }
+
+  function waitOnSab(ms) {
+    if (ms <= 0) {
+      if (audioStreamOpen && dsoAudioPump) {
+        try { dsoAudioPump(); } catch (_) {}
+      }
+      return 0;
+    }
+    if (!audioStreamOpen || !dsoAudioPump) {
+      return waitOnSabOnce(ms);
+    }
+    let rem = ms;
+    while (rem > 0) {
+      try { dsoAudioPump(); } catch (_) {}
+      const slice = rem > 10 ? 10 : rem;
+      const prevSeq = ptyCtrl ? Atomics.load(ptyCtrl, PTY_SEQ) : 0;
+      waitOnSabOnce(slice);
+      rem -= slice;
+      if (ptyCtrl && Atomics.load(ptyCtrl, PTY_SEQ) !== prevSeq) {
+        break;
+      }
+    }
+    try { dsoAudioPump(); } catch (_) {}
     return 0;
   }
 
@@ -1090,6 +1161,11 @@ self.onmessage = async function (e) {
     audioInit: function (sampleRate, channels) {
       audioSampleRate = (sampleRate | 0) > 0 ? (sampleRate | 0) : 44100;
       audioEstEndMs = performance.now();
+      audioStreamOpen = true;
+      if (audioCtrl) {
+        Atomics.store(audioCtrl, AUDIO_SAMPLE_RATE, audioSampleRate);
+        Atomics.store(audioCtrl, AUDIO_STREAM_OPEN, 1);
+      }
       self.postMessage({
         type: 'fb-audio-init',
         requestId: data.requestId,
@@ -1101,6 +1177,10 @@ self.onmessage = async function (e) {
 
     audioClose: function () {
       audioEstEndMs = 0;
+      audioStreamOpen = false;
+      if (audioCtrl) {
+        Atomics.store(audioCtrl, AUDIO_STREAM_OPEN, 0);
+      }
       self.postMessage({
         type: 'fb-audio-close',
         requestId: data.requestId,
@@ -1108,27 +1188,64 @@ self.onmessage = async function (e) {
     },
 
     audioQueuedFrames: function () {
-      if (fbCtrl) {
-        const reported = Atomics.load(fbCtrl, FB_AUDIO_QUEUED_FRAMES);
-        if (reported > 0) return reported;
-      }
       const now = performance.now();
+      if (isAudioWorkletLive(now)) {
+        const w = Atomics.load(audioCtrl, AUDIO_WRITE_FRAME);
+        const r = Atomics.load(audioCtrl, AUDIO_READ_FRAME);
+        return w > r ? w - r : 0;
+      }
       if (audioEstEndMs <= now) return 0;
       return Math.round(((audioEstEndMs - now) / 1000) * audioSampleRate);
     },
 
     audioPushPcm: function (interleavedF32, frameCount, sampleRate) {
+      const frames = frameCount | 0;
+      if (frames <= 0 || !interleavedF32 || interleavedF32.length < frames * 2) return;
       const sr = (sampleRate | 0) > 0 ? (sampleRate | 0) : audioSampleRate;
       const now = performance.now();
       if (audioEstEndMs < now) audioEstEndMs = now;
-      audioEstEndMs += ((frameCount | 0) / sr) * 1000;
+      audioEstEndMs += (frames / sr) * 1000;
+
+      if (audioCtrl && audioRing && Atomics.load(audioCtrl, AUDIO_FALLBACK_MODE) === 0) {
+        Atomics.store(audioCtrl, AUDIO_SAMPLE_RATE, sr);
+        const w = Atomics.load(audioCtrl, AUDIO_WRITE_FRAME);
+        let r = Atomics.load(audioCtrl, AUDIO_READ_FRAME);
+        const maxBuffered = AUDIO_RING_FRAMES - 1024;
+        if (w + frames - r > maxBuffered) {
+          r = w + frames - 6144;
+          Atomics.store(audioCtrl, AUDIO_READ_FRAME, r);
+        }
+        let peakAbs = 0.0;
+        for (let i = 0; i < frames; i++) {
+          const dst = ((w + i) & AUDIO_RING_MASK) * 2;
+          const sL = interleavedF32[i * 2];
+          const sR = interleavedF32[i * 2 + 1];
+          audioRing[dst] = sL;
+          audioRing[dst + 1] = sR;
+          const aL = sL < 0 ? -sL : sL;
+          const aR = sR < 0 ? -sR : sR;
+          if (aL > peakAbs) peakAbs = aL;
+          if (aR > peakAbs) peakAbs = aR;
+        }
+        Atomics.store(audioCtrl, AUDIO_WRITE_FRAME, w + frames);
+        Atomics.add(audioCtrl, AUDIO_PUSHED_FRAMES, frames);
+        if (peakAbs > 0) {
+          const peakQ15 = Math.min(32767, Math.round(peakAbs * 32767));
+          const prev = Atomics.load(audioCtrl, AUDIO_PUSHED_PEAK_Q15);
+          if (peakQ15 > prev) {
+            Atomics.store(audioCtrl, AUDIO_PUSHED_PEAK_Q15, peakQ15);
+          }
+        }
+        return;
+      }
+
       const buf = interleavedF32.buffer;
       self.postMessage(
         {
           type: 'fb-audio-pcm',
           requestId: data.requestId,
           pcmBuffer: buf,
-          frameCount: frameCount | 0,
+          frameCount: frames,
           sampleRate: sr,
         },
         [buf]
@@ -1281,6 +1398,9 @@ self.onmessage = async function (e) {
     if (typeof userEntry !== 'function') {
       throw new Error('Compiled WebAssembly module is missing __wavellite_user_entry export');
     }
+    if (typeof exportsObj.wavellite_raudio_pump === 'function') {
+      dsoAudioPump = exportsObj.wavellite_raudio_pump;
+    }
 
     const dsoStart = lastCapturedMemoryBase >>> 0;
     const dsoEnd = (dsoMemSize > 0 ? dsoStart + dsoMemSize : dsoStart) >>> 0;
@@ -1320,6 +1440,11 @@ self.onmessage = async function (e) {
         exitCode = 1;
       }
     } finally {
+      dsoAudioPump = null;
+      audioStreamOpen = false;
+      if (audioCtrl) {
+        try { Atomics.store(audioCtrl, AUDIO_STREAM_OPEN, 0); } catch (_) {}
+      }
       try { if (fbActive) hostImpl.fbClose(); } catch (_) {}
       activeEnvInterceptor = null;
       globalThis.__wavelliteHost = null;
