@@ -52,9 +52,13 @@ import { EXAMPLE_TIERS, EXAMPLE_CATEGORIES, EXAMPLES } from './examples.js';
 import { encodeWorkspaceToHash, decodeWorkspaceFromHash } from './share.js';
 import {
   DEFAULT_SHARD_YML,
+  DEFAULT_PROGRAM_FEATURES,
   QUICK_ADD_SHARDS,
   parseShardYmlDependencies,
+  parseShardYmlWavelliteConfig,
+  updateShardYmlWavelliteFeatures,
   resolveAndFetchShards,
+  resolveAndFetchWorkspaceAssets,
   clearShardsCache,
 } from './shards.js';
 
@@ -81,6 +85,157 @@ const NET_WRITE_POS = 1;
 const NET_READ_POS = 2;
 const NET_RING_OFFSET = 64;
 const NET_RING_SIZE = 262144;
+
+// SharedArrayBuffer Framebuffer input indices (4096 bytes)
+const FB_SAB_BYTES = 4096;
+const FB_SEQ = 0;
+const FB_SHOULD_CLOSE = 1;
+const FB_FOCUSED = 2;
+const FB_RESIZED_FLAG = 3;
+const FB_WIDTH = 4;
+const FB_HEIGHT = 5;
+const FB_MOUSE_X = 6;
+const FB_MOUSE_Y = 7;
+const FB_MOUSE_DX_Q8 = 8;
+const FB_MOUSE_DY_Q8 = 9;
+const FB_MOUSE_BUTTONS = 10;
+const FB_WHEEL_X_Q8 = 11;
+const FB_WHEEL_Y_Q8 = 12;
+const FB_CURSOR_ON_SCREEN = 13;
+const FB_CURSOR_LOCKED = 14;
+const FB_AUDIO_QUEUED_FRAMES = 15;
+const FB_KEY_Q_HEAD = 16;
+const FB_KEY_Q_TAIL = 17;
+const FB_CHAR_Q_HEAD = 18;
+const FB_CHAR_Q_TAIL = 19;
+const FB_TOUCH_COUNT = 20;
+const FB_INFLIGHT_FRAMES = 21;
+const FB_KEY_Q_BASE = 32;
+const FB_CHAR_Q_BASE = 96;
+const FB_TOUCH_BASE = 160;
+const FB_KEYDOWN_BYTE_OFFSET = 1024;
+const FB_QUEUE_MASK = 63;
+
+// Browser KeyboardEvent.code -> Raylib::KeyboardKey (Raylib 6.0 values)
+const DOM_CODE_TO_RAYLIB_KEY = Object.freeze({
+  Space: 32,
+  Quote: 39,
+  Comma: 44,
+  Minus: 45,
+  Period: 46,
+  Slash: 47,
+  Digit0: 48,
+  Digit1: 49,
+  Digit2: 50,
+  Digit3: 51,
+  Digit4: 52,
+  Digit5: 53,
+  Digit6: 54,
+  Digit7: 55,
+  Digit8: 56,
+  Digit9: 57,
+  Semicolon: 59,
+  Equal: 61,
+  KeyA: 65,
+  KeyB: 66,
+  KeyC: 67,
+  KeyD: 68,
+  KeyE: 69,
+  KeyF: 70,
+  KeyG: 71,
+  KeyH: 72,
+  KeyI: 73,
+  KeyJ: 74,
+  KeyK: 75,
+  KeyL: 76,
+  KeyM: 77,
+  KeyN: 78,
+  KeyO: 79,
+  KeyP: 80,
+  KeyQ: 81,
+  KeyR: 82,
+  KeyS: 83,
+  KeyT: 84,
+  KeyU: 85,
+  KeyV: 86,
+  KeyW: 87,
+  KeyX: 88,
+  KeyY: 89,
+  KeyZ: 90,
+  BracketLeft: 91,
+  Backslash: 92,
+  BracketRight: 93,
+  Backquote: 96,
+  Escape: 256,
+  Enter: 257,
+  Tab: 258,
+  Backspace: 259,
+  Insert: 260,
+  Delete: 261,
+  ArrowRight: 262,
+  ArrowLeft: 263,
+  ArrowDown: 264,
+  ArrowUp: 265,
+  PageUp: 266,
+  PageDown: 267,
+  Home: 268,
+  End: 269,
+  CapsLock: 280,
+  ScrollLock: 281,
+  NumLock: 282,
+  PrintScreen: 283,
+  Pause: 284,
+  F1: 290,
+  F2: 291,
+  F3: 292,
+  F4: 293,
+  F5: 294,
+  F6: 295,
+  F7: 296,
+  F8: 297,
+  F9: 298,
+  F10: 299,
+  F11: 300,
+  F12: 301,
+  Numpad0: 320,
+  Numpad1: 321,
+  Numpad2: 322,
+  Numpad3: 323,
+  Numpad4: 324,
+  Numpad5: 325,
+  Numpad6: 326,
+  Numpad7: 327,
+  Numpad8: 328,
+  Numpad9: 329,
+  NumpadDecimal: 330,
+  NumpadDivide: 331,
+  NumpadMultiply: 332,
+  NumpadSubtract: 333,
+  NumpadAdd: 334,
+  NumpadEnter: 335,
+  NumpadEqual: 336,
+  ShiftLeft: 340,
+  ControlLeft: 341,
+  AltLeft: 342,
+  MetaLeft: 343,
+  ShiftRight: 344,
+  ControlRight: 345,
+  AltRight: 346,
+  MetaRight: 347,
+  ContextMenu: 348,
+});
+
+function mapDomEventToRaylibKey(ev) {
+  if (ev.code && DOM_CODE_TO_RAYLIB_KEY[ev.code]) {
+    return DOM_CODE_TO_RAYLIB_KEY[ev.code];
+  }
+  const k = ev.key || '';
+  if (k.length === 1) {
+    const ch = k.toUpperCase().charCodeAt(0);
+    if (ch >= 32 && ch <= 96) return ch;
+  }
+  return 0;
+}
 
 const TERM_RESET_SEQ = '\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?25h\x1b[0m';
 
@@ -220,9 +375,29 @@ const state = {
   ptyCols: 80,
   ptyRows: 24,
   mountedShardFiles: {},
+  mountedAssetFiles: {},
   installedShards: [],
+  downloadedAssets: [],
   syncedShardYml: null,
+  features: Object.assign({}, DEFAULT_PROGRAM_FEATURES),
   activePanel: 'output',
+  statsSidebarOpen: false,
+  peakHeapMb: 0,
+  lastCompileMs: 0,
+  lastWasmKb: 0,
+  compilerLogs: [],
+  fbActive: false,
+  fbTitle: 'RAYLIB // Wavellite Framebuffer',
+  fbWidth: 640,
+  fbHeight: 360,
+  fbFps: 0,
+  fbFramesRendered: 0,
+  fbFitScale: true,
+  fbPixelated: false,
+  fbPixelatedManual: false,
+  fbAudioMuted: false,
+  fbWantsPointerLock: false,
+  fbFocused: false,
   currentExampleId: null,
   ptyWaitingInput: false,
   listeningPorts: new Map(),
@@ -273,6 +448,8 @@ const el = {
   btnClearShards: document.getElementById('btn-clear-shards'),
   btnCloseShards: document.getElementById('btn-close-shards'),
   shardsQuickChips: document.getElementById('shards-quick-chips'),
+  shardsFeatureToggles: document.getElementById('shards-feature-toggles'),
+  featureSwitchChips: Array.from(document.querySelectorAll('.feature-switch-chip')),
   shardsStatusLine: document.getElementById('shards-status-line'),
   shardsInstalledList: document.getElementById('shards-installed-list'),
   btnAddFile: document.getElementById('btn-add-file'),
@@ -280,6 +457,8 @@ const el = {
   cursorPos: document.getElementById('cursor-pos'),
   entryIndicator: document.getElementById('entry-indicator'),
   panelTabs: Array.from(document.querySelectorAll('.panel-tab')),
+  btnSandboxFeaturesShortcut: document.getElementById('btn-sandbox-features-shortcut'),
+  fbFpsBadge: document.getElementById('fb-fps-badge'),
   netBadge: document.getElementById('net-badge'),
   diagBadge: document.getElementById('diag-badge'),
   ptyModePill: document.getElementById('pty-mode-pill'),
@@ -290,11 +469,38 @@ const el = {
   progressStageLabel: document.getElementById('progress-stage-label'),
   progressHeapLabel: document.getElementById('progress-heap-label'),
   progressBarFill: document.getElementById('progress-bar-fill'),
+  panelFramebuffer: document.getElementById('panel-framebuffer'),
   panelOutput: document.getElementById('panel-output'),
   panelNetwork: document.getElementById('panel-network'),
   panelDiagnostics: document.getElementById('panel-diagnostics'),
   panelStages: document.getElementById('panel-stages'),
   panelStdin: document.getElementById('panel-stdin'),
+  panelNoneEnabled: document.getElementById('panel-none-enabled'),
+  fbResPill: document.getElementById('fb-res-pill'),
+  fbFocusPill: document.getElementById('fb-focus-pill'),
+  btnFbScale: document.getElementById('btn-fb-scale'),
+  btnFbPixelated: document.getElementById('btn-fb-pixelated'),
+  btnFbAudio: document.getElementById('btn-fb-audio'),
+  btnFbScreenshot: document.getElementById('btn-fb-screenshot'),
+  btnFbFullscreen: document.getElementById('btn-fb-fullscreen'),
+  fbStage: document.getElementById('fb-stage'),
+  fbWindowCard: document.getElementById('fb-window-card'),
+  fbWindowTitle: document.getElementById('fb-window-title'),
+  fbWindowStatus: document.getElementById('fb-window-status'),
+  fbCanvasWrap: document.getElementById('fb-canvas-wrap'),
+  fbCanvas: document.getElementById('framebuffer-canvas'),
+  fbEmptyOverlay: document.getElementById('fb-empty-overlay'),
+  statsSidebarTab: document.getElementById('stats-sidebar-tab'),
+  statsSidebarBackdrop: document.getElementById('stats-sidebar-backdrop'),
+  statsSidebar: document.getElementById('stats-sidebar'),
+  statsSidebarClose: document.getElementById('stats-sidebar-close'),
+  statCompileMs: document.getElementById('stat-compile-ms'),
+  statPeakHeap: document.getElementById('stat-peak-heap'),
+  statWasmKb: document.getElementById('stat-wasm-kb'),
+  statShardsCount: document.getElementById('stat-shards-count'),
+  statLastRun: document.getElementById('stat-last-run'),
+  statFbInfo: document.getElementById('stat-fb-info'),
+  compilerLogOutput: document.getElementById('compiler-log-output'),
   terminalPortsStrip: document.getElementById('terminal-ports-strip'),
   terminalPortsList: document.getElementById('terminal-ports-list'),
   terminalOutput: document.getElementById('terminal-output'),
@@ -354,6 +560,15 @@ let activePtyRing = null;
 let activeNetSab = null;
 let activeNetCtrl = null;
 let activeNetRing = null;
+let activeFbSab = null;
+let activeFbCtrl = null;
+let activeFbKeyDown = null;
+let fbCanvasCtx = null;
+let fbAudioCtx = null;
+let fbAudioGain = null;
+let fbAudioNextTime = 0;
+let fbFpsWindowStartMs = 0;
+let fbFpsWindowFrames = 0;
 
 // Active UI Network Sessions & External WebSockets
 let nextUiConnId = 1;
@@ -392,6 +607,9 @@ function setBusy(mode) {
   el.btnRun.classList.toggle('hidden', isRunOrCompile);
   el.btnRun.disabled = mode === 'formatting';
   el.btnStop.classList.toggle('hidden', !isRunOrCompile);
+  if (el.statsSidebarTab) {
+    el.statsSidebarTab.classList.toggle('is-compiling', mode === 'compiling' || mode === 'shards');
+  }
   if (el.btnStopLabel) {
     el.btnStopLabel.textContent = '[ STOP ]';
   }
@@ -426,7 +644,12 @@ function syncRuntimeStatusUI() {
   }
   if (state.busyMode === 'running') {
     const portCount = state.listeningPorts.size;
-    if (portCount > 0) {
+    if (state.fbActive) {
+      const fpsTxt = state.fbFps > 0 ? ` • ${state.fbFps} FPS` : '';
+      setStatus('busy', `Framebuffer (${state.fbWidth}×${state.fbHeight}${fpsTxt})`);
+      el.runExitBadge.className = 'exit-badge exit-ok';
+      el.runExitBadge.textContent = 'Running Framebuffer';
+    } else if (portCount > 0) {
       const summary = Array.from(state.listeningPorts.values())
         .map((info) => `${info.proto.toUpperCase()} :${info.port}`)
         .join(', ');
@@ -461,15 +684,214 @@ function updateHeaderPrompt() {
   el.headerTerminalCmd.textContent = `crystal run ${state.entry}${relFlag} --target=wasm32-unknown-emscripten`;
 }
 
-function switchOutputPanel(panelName) {
+const PANEL_TO_FEATURE = Object.freeze({
+  framebuffer: 'framebuffer',
+  output: 'output',
+  network: 'network',
+  stdin: 'input',
+});
+
+const FEATURE_TO_PANEL = Object.freeze({
+  framebuffer: 'framebuffer',
+  output: 'output',
+  network: 'network',
+  input: 'stdin',
+});
+
+function appendCompilerLog(line) {
+  if (!line) return;
+  const stamp = new Date().toISOString().slice(11, 19);
+  state.compilerLogs.push(`[${stamp}] ${line}`);
+  if (state.compilerLogs.length > 160) {
+    state.compilerLogs.splice(0, state.compilerLogs.length - 160);
+  }
+  if (el.compilerLogOutput) {
+    el.compilerLogOutput.textContent = state.compilerLogs.join('\n');
+    el.compilerLogOutput.scrollTop = el.compilerLogOutput.scrollHeight;
+  }
+}
+
+function updateStatsSidebarMetrics() {
+  if (el.statCompileMs) {
+    el.statCompileMs.textContent = state.lastCompileMs > 0 ? `${(state.lastCompileMs / 1000).toFixed(2)}s` : '—';
+  }
+  if (el.statPeakHeap) {
+    el.statPeakHeap.textContent = `${(state.peakHeapMb || 0).toFixed(1)} MB`;
+  }
+  if (el.statWasmKb) {
+    el.statWasmKb.textContent = state.lastWasmKb > 0 ? `${state.lastWasmKb.toFixed(1)} KB` : '—';
+  }
+  if (el.statShardsCount) {
+    const assetCnt = state.downloadedAssets.length;
+    el.statShardsCount.textContent = assetCnt > 0
+      ? `${state.installedShards.length} (+${assetCnt} asset)`
+      : String(state.installedShards.length);
+  }
+  if (el.statLastRun && el.runExitBadge) {
+    el.statLastRun.textContent = el.runExitBadge.textContent || 'Idle';
+  }
+  if (el.statFbInfo) {
+    el.statFbInfo.textContent = state.fbActive
+      ? `${state.fbWidth}×${state.fbHeight}${state.fbFps > 0 ? ' @ ' + state.fbFps + ' FPS' : ''}`
+      : state.fbFramesRendered > 0
+        ? `${state.fbFramesRendered} frames`
+        : 'Inactive';
+  }
+}
+
+function setStatsSidebarOpen(open) {
+  const next = Boolean(open);
+  state.statsSidebarOpen = next;
+  if (el.statsSidebar) {
+    el.statsSidebar.classList.toggle('is-open', next);
+    el.statsSidebar.setAttribute('aria-hidden', next ? 'false' : 'true');
+  }
+  if (el.statsSidebarBackdrop) {
+    el.statsSidebarBackdrop.classList.toggle('hidden', !next);
+  }
+  if (el.statsSidebarTab) {
+    el.statsSidebarTab.classList.toggle('is-open', next);
+    el.statsSidebarTab.setAttribute('aria-expanded', next ? 'true' : 'false');
+  }
+  if (next) {
+    updateStatsSidebarMetrics();
+  }
+}
+
+function computeInitialFeatures(ws) {
+  const files = (ws && ws.files) || {};
+  const yml = files['shard.yml'] || '';
+  const codeBlob = Object.keys(files)
+    .filter((k) => k.endsWith('.cr'))
+    .map((k) => String(files[k] || ''))
+    .join('\n');
+
+  const usesRaylib =
+    Boolean(ws && ws.framebuffer) ||
+    /raylib-cr|doo-cr/i.test(yml) ||
+    /require\s+["']raylib-cr/i.test(codeBlob);
+  const usesNetwork =
+    (ws && ws.category === 'prog_servers') ||
+    /HTTP::Server|TCPServer|UDPSocket|HTTP::WebSocket/i.test(codeBlob);
+  const usesInput = Boolean(ws && (ws.stdin || ws.argv));
+
+  const base = {
+    framebuffer: usesRaylib,
+    output: true,
+    network: usesNetwork,
+    input: usesInput,
+  };
+
+  if (ws && ws.features && typeof ws.features === 'object') {
+    for (const key of ['framebuffer', 'output', 'network', 'input']) {
+      if (ws.features[key] !== undefined) {
+        base[key] = Boolean(ws.features[key]);
+      }
+    }
+  }
+
+  if (yml) {
+    const parsed = parseShardYmlWavelliteConfig(yml);
+    if (parsed.hasFeatures) {
+      for (const key of ['framebuffer', 'output', 'network', 'input']) {
+        if (parsed.features[key] !== undefined) {
+          base[key] = Boolean(parsed.features[key]);
+        }
+      }
+    }
+  }
+
+  return base;
+}
+
+function applyProgramFeaturesUI() {
+  for (const chip of el.featureSwitchChips) {
+    const feat = chip.dataset.feature;
+    chip.classList.toggle('active', Boolean(state.features[feat]));
+  }
+
+  for (const tabBtn of el.panelTabs) {
+    const feat = tabBtn.dataset.feature;
+    if (feat) {
+      tabBtn.classList.toggle('hidden', !state.features[feat]);
+    }
+  }
+
+  const enabledPanels = ['framebuffer', 'output', 'network', 'stdin'].filter(
+    (p) => state.features[PANEL_TO_FEATURE[p]]
+  );
+
+  if (enabledPanels.length === 0) {
+    for (const btn of el.panelTabs) btn.classList.remove('active');
+    if (el.panelFramebuffer) el.panelFramebuffer.classList.add('hidden');
+    el.panelOutput.classList.add('hidden');
+    el.panelNetwork.classList.add('hidden');
+    el.panelStdin.classList.add('hidden');
+    if (el.panelNoneEnabled) el.panelNoneEnabled.classList.remove('hidden');
+    return;
+  }
+
+  if (el.panelNoneEnabled) el.panelNoneEnabled.classList.add('hidden');
+  if (!enabledPanels.includes(state.activePanel)) {
+    switchOutputPanel(enabledPanels[0], { autoEnableFeature: false });
+  } else {
+    switchOutputPanel(state.activePanel, { autoEnableFeature: false });
+  }
+}
+
+function setProgramFeature(featureKey, enabled, { syncShardYml = true } = {}) {
+  if (!(featureKey in DEFAULT_PROGRAM_FEATURES)) return;
+  state.features[featureKey] = Boolean(enabled);
+
+  if (syncShardYml && 'shard.yml' in state.files) {
+    const updatedYml = updateShardYmlWavelliteFeatures(state.files['shard.yml'], state.features);
+    state.files['shard.yml'] = updatedYml;
+    if (state.activeFile === 'shard.yml' && editorView) {
+      suppressEditorSync = true;
+      editorView.dispatch({
+        changes: { from: 0, to: editorView.state.doc.length, insert: updatedYml },
+      });
+      suppressEditorSync = false;
+    }
+  }
+
+  if (enabled) {
+    state.activePanel = FEATURE_TO_PANEL[featureKey] || state.activePanel;
+  }
+  applyProgramFeaturesUI();
+  saveWorkspaceToLocal();
+}
+
+function switchOutputPanel(panelName, { autoEnableFeature = true } = {}) {
+  // Redirect non-output panels (`diagnostics` & `stages`) to the right-edge Stats & Compiler Sidebar!
+  if (panelName === 'diagnostics' || panelName === 'stages') {
+    setStatsSidebarOpen(true);
+    const section = panelName === 'diagnostics' ? el.panelDiagnostics : el.panelStages;
+    if (section && typeof section.scrollIntoView === 'function') {
+      section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    return;
+  }
+
+  const featKey = PANEL_TO_FEATURE[panelName];
+  if (featKey && autoEnableFeature && !state.features[featKey]) {
+    state.features[featKey] = true;
+    for (const chip of el.featureSwitchChips) {
+      if (chip.dataset.feature === featKey) chip.classList.add('active');
+    }
+    for (const tabBtn of el.panelTabs) {
+      if (tabBtn.dataset.feature === featKey) tabBtn.classList.remove('hidden');
+    }
+  }
+
   state.activePanel = panelName;
   for (const btn of el.panelTabs) {
     btn.classList.toggle('active', btn.dataset.panel === panelName);
   }
+  if (el.panelNoneEnabled) el.panelNoneEnabled.classList.add('hidden');
+  if (el.panelFramebuffer) el.panelFramebuffer.classList.toggle('hidden', panelName !== 'framebuffer');
   el.panelOutput.classList.toggle('hidden', panelName !== 'output');
   el.panelNetwork.classList.toggle('hidden', panelName !== 'network');
-  el.panelDiagnostics.classList.toggle('hidden', panelName !== 'diagnostics');
-  el.panelStages.classList.toggle('hidden', panelName !== 'stages');
   el.panelStdin.classList.toggle('hidden', panelName !== 'stdin');
 
   if (panelName === 'output' && fitAddon && xterm) {
@@ -478,6 +900,10 @@ function switchOutputPanel(panelName) {
         fitAddon.fit();
         syncTerminalSizeToSab();
       } catch (_) {}
+    });
+  } else if (panelName === 'framebuffer') {
+    requestAnimationFrame(() => {
+      applyFramebufferViewportSizing();
     });
   }
 }
@@ -493,6 +919,7 @@ function saveWorkspaceToLocal() {
         release: state.release,
         stdin: state.stdin,
         argv: state.argv,
+        features: state.features,
       })
     );
   } catch (_) {}
@@ -653,10 +1080,400 @@ function readActiveXtermBufferText() {
 }
 
 // -----------------------------------------------------------------------------
+// Raylib WebGL2 Framebuffer UI, `fbSab` Input & WebAudio Stereo PCM Engine
+// -----------------------------------------------------------------------------
+function ensureFbAudioContext(sampleRate = 44100) {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (fbAudioCtx && fbAudioCtx.state !== 'closed') {
+    if (fbAudioCtx.state === 'suspended') {
+      fbAudioCtx.resume().catch(() => {});
+    }
+    return fbAudioCtx;
+  }
+  try {
+    fbAudioCtx = new AudioCtx({ sampleRate });
+  } catch (_) {
+    try {
+      fbAudioCtx = new AudioCtx();
+    } catch (_e) {
+      return null;
+    }
+  }
+  fbAudioGain = fbAudioCtx.createGain();
+  fbAudioGain.gain.value = state.fbAudioMuted ? 0.0 : 1.0;
+  fbAudioGain.connect(fbAudioCtx.destination);
+  fbAudioNextTime = fbAudioCtx.currentTime;
+  if (fbAudioCtx.state === 'suspended') {
+    fbAudioCtx.resume().catch(() => {});
+  }
+  return fbAudioCtx;
+}
+
+function handleFbAudioPcm(pcmArrayBuffer, frameCount, sampleRate) {
+  if (!pcmArrayBuffer || frameCount <= 0) return;
+  const ctx = ensureFbAudioContext(sampleRate || 44100);
+  if (!ctx || !fbAudioGain) return;
+
+  const sr = sampleRate || ctx.sampleRate || 44100;
+  const interleaved = new Float32Array(pcmArrayBuffer);
+  if (interleaved.length < frameCount * 2) return;
+
+  const audioBuf = ctx.createBuffer(2, frameCount, sr);
+  const left = audioBuf.getChannelData(0);
+  const right = audioBuf.getChannelData(1);
+  for (let i = 0; i < frameCount; i++) {
+    left[i] = interleaved[i * 2];
+    right[i] = interleaved[i * 2 + 1];
+  }
+
+  const now = ctx.currentTime;
+  if (fbAudioNextTime < now + 0.004) {
+    fbAudioNextTime = now + 0.016;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = audioBuf;
+  src.connect(fbAudioGain);
+  src.start(fbAudioNextTime);
+  fbAudioNextTime += frameCount / sr;
+
+  if (activeFbCtrl) {
+    const queuedFrames = Math.max(0, Math.round((fbAudioNextTime - now) * sr));
+    Atomics.store(activeFbCtrl, FB_AUDIO_QUEUED_FRAMES, queuedFrames);
+  }
+}
+
+function applyFramebufferViewportSizing() {
+  if (!el.fbCanvas || !el.fbStage) return;
+  const w = Math.max(16, state.fbWidth || 640);
+  const h = Math.max(16, state.fbHeight || 360);
+
+  el.fbCanvas.classList.toggle('is-pixelated', Boolean(state.fbPixelated));
+  if (el.btnFbPixelated) {
+    el.btnFbPixelated.classList.toggle('active', Boolean(state.fbPixelated));
+  }
+  if (el.btnFbScale) {
+    el.btnFbScale.textContent = state.fbFitScale ? '[ FIT ]' : '[ 1:1 ]';
+    el.btnFbScale.classList.toggle('active', Boolean(state.fbFitScale));
+  }
+
+  if (!state.fbFitScale) {
+    el.fbCanvas.style.width = `${w}px`;
+    el.fbCanvas.style.height = `${h}px`;
+    return;
+  }
+
+  const stageRect = el.fbStage.getBoundingClientRect();
+  const availW = Math.max(180, stageRect.width - 32);
+  const availH = Math.max(140, stageRect.height - 54);
+  const scale = Math.min(availW / w, availH / h);
+  const dispW = Math.max(120, Math.floor(w * scale));
+  const dispH = Math.max(90, Math.floor(h * scale));
+  el.fbCanvas.style.width = `${dispW}px`;
+  el.fbCanvas.style.height = `${dispH}px`;
+}
+
+function updateFramebufferBadges() {
+  if (el.fbResPill) {
+    const fpsPart = state.fbActive
+      ? (state.fbFps > 0 ? `${state.fbFps} FPS` : 'Live')
+      : state.fbFramesRendered > 0
+        ? 'Stopped'
+        : 'Idle';
+    el.fbResPill.textContent = `[ ${state.fbWidth}×${state.fbHeight} • ${fpsPart} ]`;
+    el.fbResPill.classList.toggle('pty-raw', state.fbActive);
+  }
+  if (el.fbFpsBadge) {
+    el.fbFpsBadge.classList.toggle('hidden', !state.fbActive);
+    el.fbFpsBadge.textContent = state.fbFps > 0 ? `${state.fbFps} FPS` : 'LIVE';
+  }
+  if (el.fbWindowTitle) {
+    el.fbWindowTitle.textContent = `RAYLIB // ${state.fbTitle || 'Wavellite Framebuffer'}`;
+  }
+  if (el.fbWindowStatus) {
+    el.fbWindowStatus.textContent = state.fbActive ? 'LIVE WEBGL2' : state.fbFramesRendered > 0 ? 'STOPPED' : 'STANDBY';
+  }
+  if (el.fbFocusPill) {
+    if (document.pointerLockElement === el.fbCanvas) {
+      el.fbFocusPill.textContent = '[ Pointer Locked (ESC to Release) ]';
+      el.fbFocusPill.classList.add('pty-raw');
+    } else if (state.fbFocused) {
+      el.fbFocusPill.textContent = '[ Keyboard & Mouse Active ]';
+      el.fbFocusPill.classList.add('pty-raw');
+    } else {
+      el.fbFocusPill.textContent = '[ Click Canvas for Input ]';
+      el.fbFocusPill.classList.remove('pty-raw');
+    }
+  }
+  if (el.fbWindowCard) {
+    el.fbWindowCard.classList.toggle('is-focused', state.fbFocused);
+  }
+  updateStatsSidebarMetrics();
+}
+
+function pushFbKeyEvent(raylibKeyOrCode, isDown, charCode = 0) {
+  if (!activeFbCtrl || !activeFbKeyDown) return;
+  let raylibKey = 0;
+  if (typeof raylibKeyOrCode === 'number') {
+    raylibKey = raylibKeyOrCode | 0;
+  } else if (typeof raylibKeyOrCode === 'string') {
+    if (DOM_CODE_TO_RAYLIB_KEY[raylibKeyOrCode]) {
+      raylibKey = DOM_CODE_TO_RAYLIB_KEY[raylibKeyOrCode];
+    } else if (raylibKeyOrCode.length === 1) {
+      const ch = raylibKeyOrCode.toUpperCase().charCodeAt(0);
+      if (ch >= 32 && ch <= 96) raylibKey = ch;
+    }
+  }
+  if (raylibKey > 0 && raylibKey < 512) {
+    activeFbKeyDown[raylibKey] = isDown ? 1 : 0;
+    if (isDown) {
+      const head = Atomics.load(activeFbCtrl, FB_KEY_Q_HEAD);
+      const tail = Atomics.load(activeFbCtrl, FB_KEY_Q_TAIL);
+      if (head - tail < 64) {
+        Atomics.store(activeFbCtrl, FB_KEY_Q_BASE + (head & FB_QUEUE_MASK), raylibKey);
+        Atomics.store(activeFbCtrl, FB_KEY_Q_HEAD, head + 1);
+      }
+    }
+  }
+  if (isDown && charCode >= 32) {
+    const cHead = Atomics.load(activeFbCtrl, FB_CHAR_Q_HEAD);
+    const cTail = Atomics.load(activeFbCtrl, FB_CHAR_Q_TAIL);
+    if (cHead - cTail < 64) {
+      Atomics.store(activeFbCtrl, FB_CHAR_Q_BASE + (cHead & FB_QUEUE_MASK), charCode);
+      Atomics.store(activeFbCtrl, FB_CHAR_Q_HEAD, cHead + 1);
+    }
+  }
+  Atomics.add(activeFbCtrl, FB_SEQ, 1);
+}
+
+function pushFbMouseState({ x, y, buttons, wheelX = 0, wheelY = 0, dx = 0, dy = 0, onScreen = true } = {}) {
+  if (!activeFbCtrl) return;
+  if (typeof x === 'number') Atomics.store(activeFbCtrl, FB_MOUSE_X, Math.round(x));
+  if (typeof y === 'number') Atomics.store(activeFbCtrl, FB_MOUSE_Y, Math.round(y));
+  if (typeof buttons === 'number') Atomics.store(activeFbCtrl, FB_MOUSE_BUTTONS, buttons | 0);
+  if (dx) Atomics.add(activeFbCtrl, FB_MOUSE_DX_Q8, Math.round(dx * 256));
+  if (dy) Atomics.add(activeFbCtrl, FB_MOUSE_DY_Q8, Math.round(dy * 256));
+  if (wheelX) Atomics.add(activeFbCtrl, FB_WHEEL_X_Q8, Math.round(wheelX * 256));
+  if (wheelY) Atomics.add(activeFbCtrl, FB_WHEEL_Y_Q8, Math.round(wheelY * 256));
+  Atomics.store(activeFbCtrl, FB_CURSOR_ON_SCREEN, onScreen ? 1 : 0);
+  Atomics.add(activeFbCtrl, FB_SEQ, 1);
+}
+
+function initFramebufferPanel() {
+  if (!el.fbCanvas) return;
+  fbCanvasCtx = el.fbCanvas.getContext('2d', { alpha: false });
+
+  const computeLogicalMouse = (ev) => {
+    const rect = el.fbCanvas.getBoundingClientRect();
+    const sx = rect.width > 0 ? el.fbCanvas.width / rect.width : 1;
+    const sy = rect.height > 0 ? el.fbCanvas.height / rect.height : 1;
+    return {
+      x: Math.max(0, Math.min(el.fbCanvas.width - 1, Math.round((ev.clientX - rect.left) * sx))),
+      y: Math.max(0, Math.min(el.fbCanvas.height - 1, Math.round((ev.clientY - rect.top) * sy))),
+    };
+  };
+
+  el.fbCanvas.addEventListener('focus', () => {
+    state.fbFocused = true;
+    if (activeFbCtrl) Atomics.store(activeFbCtrl, FB_FOCUSED, 1);
+    updateFramebufferBadges();
+  });
+
+  el.fbCanvas.addEventListener('blur', () => {
+    state.fbFocused = false;
+    if (activeFbKeyDown) activeFbKeyDown.fill(0);
+    if (activeFbCtrl) {
+      Atomics.store(activeFbCtrl, FB_MOUSE_BUTTONS, 0);
+    }
+    updateFramebufferBadges();
+  });
+
+  el.fbCanvas.addEventListener('keydown', (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'Enter' || ev.key === 'r' || ev.key === 'R')) {
+      return;
+    }
+    const rlKey = mapDomEventToRaylibKey(ev);
+    let cp = 0;
+    if (ev.key && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {
+      cp = ev.key.codePointAt(0) || 0;
+    }
+    if (rlKey > 0 || cp >= 32) {
+      ev.preventDefault();
+      pushFbKeyEvent(rlKey, true, cp);
+    }
+  });
+
+  el.fbCanvas.addEventListener('keyup', (ev) => {
+    const rlKey = mapDomEventToRaylibKey(ev);
+    if (rlKey > 0) {
+      ev.preventDefault();
+      pushFbKeyEvent(rlKey, false, 0);
+    }
+  });
+
+  el.fbCanvas.addEventListener('pointerdown', (ev) => {
+    el.fbCanvas.focus();
+    ensureFbAudioContext();
+    if (state.fbWantsPointerLock && document.pointerLockElement !== el.fbCanvas && el.fbCanvas.requestPointerLock) {
+      try { el.fbCanvas.requestPointerLock(); } catch (_) {}
+    }
+    const pt = computeLogicalMouse(ev);
+    pushFbMouseState({ x: pt.x, y: pt.y, buttons: ev.buttons, onScreen: true });
+  });
+
+  el.fbCanvas.addEventListener('pointermove', (ev) => {
+    const pt = computeLogicalMouse(ev);
+    pushFbMouseState({
+      x: pt.x,
+      y: pt.y,
+      buttons: ev.buttons,
+      dx: ev.movementX || 0,
+      dy: ev.movementY || 0,
+      onScreen: true,
+    });
+  });
+
+  el.fbCanvas.addEventListener('pointerup', (ev) => {
+    const pt = computeLogicalMouse(ev);
+    pushFbMouseState({ x: pt.x, y: pt.y, buttons: ev.buttons, onScreen: true });
+  });
+
+  el.fbCanvas.addEventListener('pointerleave', (ev) => {
+    if (document.pointerLockElement !== el.fbCanvas) {
+      pushFbMouseState({ buttons: ev.buttons & 7, onScreen: false });
+    }
+  });
+
+  el.fbCanvas.addEventListener('contextmenu', (ev) => {
+    if (state.fbActive) ev.preventDefault();
+  });
+
+  el.fbCanvas.addEventListener(
+    'wheel',
+    (ev) => {
+      if (!state.fbActive) return;
+      ev.preventDefault();
+      const wy = ev.deltaY < 0 ? 1 : ev.deltaY > 0 ? -1 : 0;
+      const wx = ev.deltaX < 0 ? -1 : ev.deltaX > 0 ? 1 : 0;
+      pushFbMouseState({ wheelX: wx, wheelY: wy, onScreen: true });
+    },
+    { passive: false }
+  );
+
+  const syncTouches = (ev) => {
+    if (!activeFbCtrl || !state.fbActive) return;
+    const rect = el.fbCanvas.getBoundingClientRect();
+    const sx = rect.width > 0 ? el.fbCanvas.width / rect.width : 1;
+    const sy = rect.height > 0 ? el.fbCanvas.height / rect.height : 1;
+    const count = Math.min(8, ev.touches.length);
+    for (let i = 0; i < count; i++) {
+      const t = ev.touches[i];
+      const tx = Math.max(0, Math.min(el.fbCanvas.width - 1, Math.round((t.clientX - rect.left) * sx)));
+      const ty = Math.max(0, Math.min(el.fbCanvas.height - 1, Math.round((t.clientY - rect.top) * sy)));
+      Atomics.store(activeFbCtrl, FB_TOUCH_BASE + i * 3 + 0, tx);
+      Atomics.store(activeFbCtrl, FB_TOUCH_BASE + i * 3 + 1, ty);
+      Atomics.store(activeFbCtrl, FB_TOUCH_BASE + i * 3 + 2, t.identifier | 0);
+      if (i === 0) {
+        Atomics.store(activeFbCtrl, FB_MOUSE_X, tx);
+        Atomics.store(activeFbCtrl, FB_MOUSE_Y, ty);
+      }
+    }
+    Atomics.store(activeFbCtrl, FB_TOUCH_COUNT, count);
+    Atomics.store(activeFbCtrl, FB_MOUSE_BUTTONS, count > 0 ? 1 : 0);
+    Atomics.add(activeFbCtrl, FB_SEQ, 1);
+  };
+
+  el.fbCanvas.addEventListener('touchstart', (ev) => { ensureFbAudioContext(); syncTouches(ev); }, { passive: true });
+  el.fbCanvas.addEventListener('touchmove', (ev) => syncTouches(ev), { passive: true });
+  el.fbCanvas.addEventListener('touchend', (ev) => syncTouches(ev), { passive: true });
+
+  document.addEventListener('pointerlockchange', () => {
+    const locked = document.pointerLockElement === el.fbCanvas;
+    if (activeFbCtrl) {
+      Atomics.store(activeFbCtrl, FB_CURSOR_LOCKED, locked ? 1 : 0);
+    }
+    updateFramebufferBadges();
+  });
+
+  if (el.btnFbScale) {
+    el.btnFbScale.addEventListener('click', () => {
+      state.fbFitScale = !state.fbFitScale;
+      applyFramebufferViewportSizing();
+    });
+  }
+  if (el.btnFbPixelated) {
+    el.btnFbPixelated.addEventListener('click', () => {
+      state.fbPixelatedManual = true;
+      state.fbPixelated = !state.fbPixelated;
+      applyFramebufferViewportSizing();
+    });
+  }
+  if (el.btnFbAudio) {
+    el.btnFbAudio.addEventListener('click', () => {
+      state.fbAudioMuted = !state.fbAudioMuted;
+      el.btnFbAudio.textContent = state.fbAudioMuted ? '[ AUDIO: OFF ]' : '[ AUDIO: ON ]';
+      el.btnFbAudio.classList.toggle('active', !state.fbAudioMuted);
+      if (fbAudioGain) {
+        fbAudioGain.gain.value = state.fbAudioMuted ? 0.0 : 1.0;
+      }
+    });
+  }
+  if (el.btnFbScreenshot) {
+    el.btnFbScreenshot.addEventListener('click', () => {
+      try {
+        const url = el.fbCanvas.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `wavellite-framebuffer-${Date.now()}.png`;
+        a.click();
+      } catch (_) {}
+    });
+  }
+  if (el.btnFbFullscreen) {
+    el.btnFbFullscreen.addEventListener('click', () => {
+      const target = el.fbWindowCard || el.fbCanvas;
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else if (target && target.requestFullscreen) {
+        target.requestFullscreen().catch(() => {});
+      }
+    });
+  }
+
+  if (el.fbStage && typeof ResizeObserver !== 'undefined') {
+    const fbRo = new ResizeObserver(() => {
+      if (el.panelFramebuffer && !el.panelFramebuffer.classList.contains('hidden')) {
+        applyFramebufferViewportSizing();
+      }
+    });
+    fbRo.observe(el.fbStage);
+  }
+}
+
+function initStatsSidebar() {
+  if (el.statsSidebarTab) {
+    el.statsSidebarTab.addEventListener('click', () => {
+      setStatsSidebarOpen(!state.statsSidebarOpen);
+    });
+  }
+  if (el.statsSidebarClose) {
+    el.statsSidebarClose.addEventListener('click', () => setStatsSidebarOpen(false));
+  }
+  if (el.statsSidebarBackdrop) {
+    el.statsSidebarBackdrop.addEventListener('click', () => setStatsSidebarOpen(false));
+  }
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && state.statsSidebarOpen) {
+      setStatsSidebarOpen(false);
+    }
+  });
+}
+
+// -----------------------------------------------------------------------------
 // Browser Shards Manager (`shard.yml` + IndexedDB)
 // -----------------------------------------------------------------------------
 function renderInstalledShards() {
-  const count = state.installedShards.length;
+  const count = state.installedShards.length + state.downloadedAssets.length;
   el.shardsBadge.textContent = String(count);
   el.shardsBadge.classList.toggle('hidden', count === 0);
 
@@ -671,6 +1488,18 @@ function renderInstalledShards() {
     `;
     el.shardsInstalledList.appendChild(pill);
   }
+  for (const a of state.downloadedAssets) {
+    const pill = document.createElement('div');
+    pill.className = 'shard-installed-pill';
+    const kb = (a.byteLength / 1024).toFixed(0);
+    pill.innerHTML = `
+      <strong>${a.path}</strong>
+      <span class="shard-ref">asset</span>
+      <span>(${kb} KB${a.fromCache ? ', cached' : ''})</span>
+    `;
+    el.shardsInstalledList.appendChild(pill);
+  }
+  updateStatsSidebarMetrics();
 }
 
 function addQuickShardToManifest(item) {
@@ -685,6 +1514,11 @@ function addQuickShardToManifest(item) {
     else if (item.branch) block += `    branch: ${item.branch}\n`;
     yml = yml.replace(/^dependencies\s*:\s*$/m, `dependencies:\n${block.trimEnd()}`);
   }
+  if (item.name === 'raylib-cr') {
+    state.features.framebuffer = true;
+    yml = updateShardYmlWavelliteFeatures(yml, state.features);
+    applyProgramFeaturesUI();
+  }
   state.files['shard.yml'] = yml;
   state.syncedShardYml = null;
   selectFileTab('shard.yml');
@@ -695,11 +1529,23 @@ async function syncWorkspaceShards({ forceRefresh = false } = {}) {
   const yml = state.files['shard.yml'];
   if (!yml || !yml.trim()) {
     state.mountedShardFiles = {};
+    state.mountedAssetFiles = {};
     state.installedShards = [];
+    state.downloadedAssets = [];
     state.syncedShardYml = '';
     renderInstalledShards();
     el.shardsStatusLine.textContent = 'No shard.yml present in workspace.';
     return true;
+  }
+
+  const wvCfg = parseShardYmlWavelliteConfig(yml);
+  if (wvCfg.hasFeatures) {
+    for (const key of ['framebuffer', 'output', 'network', 'input']) {
+      if (wvCfg.features[key] !== undefined) {
+        state.features[key] = Boolean(wvCfg.features[key]);
+      }
+    }
+    applyProgramFeaturesUI();
   }
 
   let deps = [];
@@ -711,12 +1557,14 @@ async function syncWorkspaceShards({ forceRefresh = false } = {}) {
     return false;
   }
 
-  if (deps.length === 0) {
+  if (deps.length === 0 && wvCfg.assets.length === 0) {
     state.mountedShardFiles = {};
+    state.mountedAssetFiles = {};
     state.installedShards = [];
+    state.downloadedAssets = [];
     state.syncedShardYml = yml;
     renderInstalledShards();
-    el.shardsStatusLine.textContent = 'No runtime dependencies declared in shard.yml.';
+    el.shardsStatusLine.textContent = 'No runtime dependencies or assets declared in shard.yml.';
     return true;
   }
 
@@ -727,23 +1575,47 @@ async function syncWorkspaceShards({ forceRefresh = false } = {}) {
   el.progressBarFill.style.width = '35%';
 
   try {
-    const res = await resolveAndFetchShards(yml, {
-      forceRefresh,
-      onProgress: (msg) => {
-        el.progressStageLabel.textContent = `[Shards] ${msg}`;
-        el.shardsStatusLine.textContent = msg;
-      },
-    });
+    const res = deps.length > 0
+      ? await resolveAndFetchShards(yml, {
+          forceRefresh,
+          onProgress: (msg) => {
+            el.progressStageLabel.textContent = `[Shards] ${msg}`;
+            el.shardsStatusLine.textContent = msg;
+          },
+        })
+      : { files: {}, installed: [] };
+
+    const assetRes = wvCfg.assets.length > 0
+      ? await resolveAndFetchWorkspaceAssets(wvCfg.assets, {
+          forceRefresh,
+          onProgress: (msg) => {
+            el.progressStageLabel.textContent = `[Assets] ${msg}`;
+            el.shardsStatusLine.textContent = msg;
+          },
+        })
+      : { files: {}, downloaded: [] };
+
     state.mountedShardFiles = res.files;
+    state.mountedAssetFiles = assetRes.files;
     state.installedShards = res.installed;
+    state.downloadedAssets = assetRes.downloaded;
     state.syncedShardYml = yml;
     renderInstalledShards();
-    const summary = `Synced ${res.installed.length} shard(s) (${Object.keys(res.files).length} source files mounted in lib/).`;
+
+    if (res.installed.some((s) => s.name === 'raylib-cr') && !wvCfg.hasFeatures && !state.features.framebuffer) {
+      state.features.framebuffer = true;
+      applyProgramFeaturesUI();
+    }
+
+    const assetInfo = assetRes.downloaded.length > 0 ? ` + ${assetRes.downloaded.length} binary asset(s)` : '';
+    const summary = `Synced ${res.installed.length} shard(s) (${Object.keys(res.files).length} source files mounted in lib/)${assetInfo}.`;
     el.shardsStatusLine.textContent = summary;
+    appendCompilerLog(summary);
     return true;
   } catch (err) {
     const msg = err && err.message ? err.message : String(err);
     el.shardsStatusLine.textContent = `Error: ${msg}`;
+    appendCompilerLog(`Shard/Asset Error: ${msg}`);
     writeTerminal(`\n[Shards Error] ${msg}\n`, 'stderr');
     return false;
   } finally {
@@ -768,6 +1640,19 @@ function initShardsDrawer() {
     el.shardsQuickChips.appendChild(chip);
   }
 
+  for (const fChip of el.featureSwitchChips) {
+    fChip.addEventListener('click', () => {
+      const feat = fChip.dataset.feature;
+      setProgramFeature(feat, !state.features[feat], { syncShardYml: true });
+    });
+  }
+
+  if (el.btnSandboxFeaturesShortcut) {
+    el.btnSandboxFeaturesShortcut.addEventListener('click', () => {
+      el.shardsDrawer.classList.remove('hidden');
+    });
+  }
+
   el.btnShards.addEventListener('click', () => {
     el.shardsDrawer.classList.toggle('hidden');
   });
@@ -776,7 +1661,7 @@ function initShardsDrawer() {
   });
   el.btnOpenShardYml.addEventListener('click', () => {
     if (!('shard.yml' in state.files)) {
-      state.files['shard.yml'] = DEFAULT_SHARD_YML;
+      state.files['shard.yml'] = updateShardYmlWavelliteFeatures(DEFAULT_SHARD_YML, state.features);
     }
     selectFileTab('shard.yml');
   });
@@ -786,10 +1671,12 @@ function initShardsDrawer() {
   el.btnClearShards.addEventListener('click', async () => {
     await clearShardsCache();
     state.mountedShardFiles = {};
+    state.mountedAssetFiles = {};
     state.installedShards = [];
+    state.downloadedAssets = [];
     state.syncedShardYml = null;
     renderInstalledShards();
-    el.shardsStatusLine.textContent = 'Cleared IndexedDB shards cache.';
+    el.shardsStatusLine.textContent = 'Cleared IndexedDB shards & assets cache.';
   });
 }
 
@@ -1447,6 +2334,9 @@ function renderDiagnosticsPanel() {
   const count = state.diagnostics.length;
   el.diagBadge.textContent = String(count);
   el.diagBadge.classList.toggle('hidden', count === 0);
+  if (el.statsSidebarTab) {
+    el.statsSidebarTab.classList.toggle('has-errors', count > 0);
+  }
 
   if (count === 0) {
     el.diagnosticsList.innerHTML = '<div class="empty-state">No compiler errors or warnings.</div>';
@@ -1589,6 +2479,7 @@ function ensureCompilerWorker() {
       compilerBootRetried = false;
       if (msg.versionBanner) {
         el.versionLabel.textContent = msg.versionBanner;
+        appendCompilerLog(`Compiler initialized: ${msg.versionBanner}${msg.fromCache ? ' (CacheStorage hit)' : ''}`);
       }
       if (!state.busyMode) {
         el.progressStrip.classList.add('hidden');
@@ -1613,6 +2504,9 @@ function ensureCompilerWorker() {
       el.progressHeapLabel.textContent = `${(msg.heapMb || 0).toFixed(1)} MB WASM`;
       el.progressBarFill.style.width = `${pct}%`;
 
+      if ((msg.heapMb || 0) > state.peakHeapMb) {
+        state.peakHeapMb = msg.heapMb || 0;
+      }
       const prev = state.stages.get(msg.stageIdx);
       state.stages.set(msg.stageIdx, {
         cleanName: baseName,
@@ -1620,6 +2514,7 @@ function ensureCompilerWorker() {
         heapMb: msg.heapMb || 0,
       });
       renderStagesPanel();
+      updateStatsSidebarMetrics();
     } else if (msg.type === 'diag') {
       if (msg.requestId && msg.requestId !== state.activeRequestId) return;
       try {
@@ -1666,27 +2561,40 @@ function ensureCompilerWorker() {
       const compileMs = msg.compileMs || 0;
 
       if (msg.exitCode === 0 && msg.wasmBytes) {
-        const kb = (msg.wasmBytes.byteLength / 1024).toFixed(1);
+        const kbNum = msg.wasmBytes.byteLength / 1024;
+        const kb = kbNum.toFixed(1);
+        state.lastCompileMs = compileMs;
+        state.lastWasmKb = kbNum;
         const shardCount = state.installedShards.length;
-        el.stagesSummary.textContent = `Compiled ${Object.keys(state.files).length} workspace file(s)${shardCount ? ` + ${shardCount} shard(s)` : ''} -> ${kb} KB Asyncify WebAssembly side module in ${(compileMs / 1000).toFixed(2)}s.`;
+        const summary = `Compiled ${Object.keys(state.files).length} workspace file(s)${shardCount ? ` + ${shardCount} shard(s)` : ''} -> ${kb} KB Asyncify WebAssembly side module in ${(compileMs / 1000).toFixed(2)}s.`;
+        el.stagesSummary.textContent = summary;
+        appendCompilerLog(summary);
+        updateStatsSidebarMetrics();
         executeCompiledWasm(msg.requestId, msg.wasmBytes, compileMs);
       } else if (msg.exitCode === 130) {
         setBusy(null);
         setStatus('ready', 'Cancelled');
         el.runExitBadge.className = 'exit-badge exit-fail';
         el.runExitBadge.textContent = 'Cancelled';
+        appendCompilerLog('Compilation cancelled by user.');
+        updateStatsSidebarMetrics();
         writeTerminal('\r\n[Compilation cancelled]\r\n', 'sys');
       } else {
+        state.lastCompileMs = compileMs;
         setBusy(null);
         setStatus('error', 'Compile Error');
         el.runExitBadge.className = 'exit-badge exit-fail';
         el.runExitBadge.textContent = `Compile Exit ${msg.exitCode}`;
         el.runMetricsLabel.textContent = `Compile failed in ${(compileMs / 1000).toFixed(2)}s`;
+        appendCompilerLog(`Compilation failed (exit ${msg.exitCode}) in ${(compileMs / 1000).toFixed(2)}s (${state.diagnostics.length} diagnostic(s)).`);
+        updateStatsSidebarMetrics();
         for (const d of state.diagnostics) {
           writeTerminal((d.formatted || d.message) + '\n', 'stderr');
         }
-        if (state.diagnostics.length > 0) {
-          switchOutputPanel('output');
+        if (state.diagnostics.length > 0 && state.features.output) {
+          switchOutputPanel('output', { autoEnableFeature: false });
+        } else if (state.diagnostics.length > 0) {
+          setStatsSidebarOpen(true);
         }
       }
     }
@@ -1725,12 +2633,22 @@ function cleanupRunState({ preservePortHistory = false } = {}) {
     }
   }
   renderListeningPorts();
+  state.fbActive = false;
+  state.fbFps = 0;
+  state.fbWantsPointerLock = false;
+  if (document.pointerLockElement === el.fbCanvas && document.exitPointerLock) {
+    try { document.exitPointerLock(); } catch (_) {}
+  }
+  updateFramebufferBadges();
   activePtySab = null;
   activePtyCtrl = null;
   activePtyRing = null;
   activeNetSab = null;
   activeNetCtrl = null;
   activeNetRing = null;
+  activeFbSab = null;
+  activeFbCtrl = null;
+  activeFbKeyDown = null;
 }
 
 function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
@@ -1759,12 +2677,22 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
     activeNetSab = new SharedArrayBuffer(NET_RING_OFFSET + NET_RING_SIZE);
     activeNetCtrl = new Int32Array(activeNetSab, 0, 16);
     activeNetRing = new Uint8Array(activeNetSab, NET_RING_OFFSET, NET_RING_SIZE);
+
+    activeFbSab = new SharedArrayBuffer(FB_SAB_BYTES);
+    activeFbCtrl = new Int32Array(activeFbSab, 0, 256);
+    activeFbKeyDown = new Uint8Array(activeFbSab, FB_KEYDOWN_BYTE_OFFSET, 512);
+    Atomics.store(activeFbCtrl, FB_FOCUSED, 1);
   }
 
+  state.fbFramesRendered = 0;
   setBusy('running');
   syncRuntimeStatusUI();
   el.runMetricsLabel.textContent = `Compiled in ${(compileMs / 1000).toFixed(2)}s`;
-  if (xterm) xterm.focus();
+  if (state.activePanel === 'framebuffer' && el.fbCanvas) {
+    el.fbCanvas.focus();
+  } else if (xterm) {
+    xterm.focus();
+  }
 
   runnerWorker = new Worker('./js/wavellite_runner.worker.js');
   runnerWorker.onmessage = (e) => {
@@ -1866,6 +2794,106 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
         externalWebSockets.delete(msg.wsId);
         try { ws.close(); } catch (_) {}
       }
+    } else if (msg.type === 'fb-init') {
+      state.fbActive = true;
+      state.fbWidth = msg.width || 640;
+      state.fbHeight = msg.height || 360;
+      state.fbTitle = msg.title || 'Wavellite Framebuffer';
+      state.fbFps = 0;
+      fbFpsWindowStartMs = performance.now();
+      fbFpsWindowFrames = 0;
+      if (!state.fbPixelatedManual) {
+        state.fbPixelated = state.fbWidth <= 400 || state.fbHeight <= 260;
+      }
+      if (el.fbCanvas) {
+        el.fbCanvas.width = state.fbWidth;
+        el.fbCanvas.height = state.fbHeight;
+      }
+      if (el.fbEmptyOverlay) {
+        el.fbEmptyOverlay.classList.add('hidden');
+      }
+      switchOutputPanel('framebuffer', { autoEnableFeature: true });
+      applyFramebufferViewportSizing();
+      updateFramebufferBadges();
+      syncRuntimeStatusUI();
+      if (el.fbCanvas) el.fbCanvas.focus();
+    } else if (msg.type === 'fb-frame') {
+      const fbCtrlRef = activeFbCtrl;
+      try {
+        if (msg.bitmap && fbCanvasCtx && el.fbCanvas) {
+          if (msg.width && msg.height && (el.fbCanvas.width !== msg.width || el.fbCanvas.height !== msg.height)) {
+            state.fbWidth = msg.width;
+            state.fbHeight = msg.height;
+            el.fbCanvas.width = msg.width;
+            el.fbCanvas.height = msg.height;
+            applyFramebufferViewportSizing();
+          }
+          fbCanvasCtx.drawImage(msg.bitmap, 0, 0);
+          state.fbFramesRendered++;
+          const nowFpsMs = performance.now();
+          if (fbFpsWindowStartMs <= 0) {
+            fbFpsWindowStartMs = nowFpsMs;
+            fbFpsWindowFrames = 0;
+          } else {
+            fbFpsWindowFrames++;
+            const elapsedFpsMs = nowFpsMs - fbFpsWindowStartMs;
+            if (elapsedFpsMs >= 350) {
+              state.fbFps = Math.max(1, Math.min(240, Math.round((fbFpsWindowFrames * 1000) / elapsedFpsMs)));
+              fbFpsWindowStartMs = nowFpsMs;
+              fbFpsWindowFrames = 0;
+            }
+          }
+          if (state.fbFramesRendered === 1 || state.fbFramesRendered % 15 === 0) {
+            updateFramebufferBadges();
+            syncRuntimeStatusUI();
+          }
+        }
+      } finally {
+        if (msg.bitmap) {
+          try { msg.bitmap.close(); } catch (_) {}
+        }
+        if (fbCtrlRef) {
+          setTimeout(() => {
+            try {
+              Atomics.store(fbCtrlRef, FB_INFLIGHT_FRAMES, 0);
+              Atomics.notify(fbCtrlRef, FB_INFLIGHT_FRAMES, 1);
+            } catch (_) {}
+          }, 0);
+        }
+      }
+    } else if (msg.type === 'fb-title') {
+      state.fbTitle = msg.title || state.fbTitle;
+      updateFramebufferBadges();
+    } else if (msg.type === 'fb-resize') {
+      state.fbWidth = msg.width || state.fbWidth;
+      state.fbHeight = msg.height || state.fbHeight;
+      if (el.fbCanvas) {
+        el.fbCanvas.width = state.fbWidth;
+        el.fbCanvas.height = state.fbHeight;
+      }
+      applyFramebufferViewportSizing();
+      updateFramebufferBadges();
+    } else if (msg.type === 'fb-cursor') {
+      state.fbWantsPointerLock = Boolean(msg.locked);
+      if (el.fbCanvas) {
+        el.fbCanvas.style.cursor = msg.hidden ? 'none' : 'default';
+      }
+      if (!msg.locked && document.pointerLockElement === el.fbCanvas && document.exitPointerLock) {
+        try { document.exitPointerLock(); } catch (_) {}
+      }
+      updateFramebufferBadges();
+    } else if (msg.type === 'fb-close') {
+      state.fbActive = false;
+      state.fbWantsPointerLock = false;
+      if (el.fbCanvas) el.fbCanvas.style.cursor = 'default';
+      updateFramebufferBadges();
+      syncRuntimeStatusUI();
+    } else if (msg.type === 'fb-audio-init') {
+      ensureFbAudioContext(msg.sampleRate || 44100);
+    } else if (msg.type === 'fb-audio-pcm') {
+      handleFbAudioPcm(msg.pcmBuffer, msg.frameCount, msg.sampleRate);
+    } else if (msg.type === 'fb-audio-close') {
+      fbAudioNextTime = 0;
     } else if (msg.type === 'exit') {
       state.ptyWaitingInput = false;
       resetTerminalModes();
@@ -1885,7 +2913,9 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
         el.runExitBadge.textContent = `Exit ${msg.exitCode}`;
       }
       el.runMetricsLabel.textContent = `Compile: ${(compileMs / 1000).toFixed(2)}s • Run: ${msg.runtimeMs.toFixed(1)} ms`;
-      if (!state.rawTerminalText) {
+      appendCompilerLog(`Program exited with code ${msg.exitCode} in ${msg.runtimeMs.toFixed(1)} ms.`);
+      updateStatsSidebarMetrics();
+      if (!state.rawTerminalText && state.fbFramesRendered === 0) {
         writeTerminal('(Program exited with 0 bytes written to STDOUT)\r\n', 'sys');
       }
       try { runnerWorker.terminate(); } catch (_) {}
@@ -1906,7 +2936,7 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
     runnerWorker = null;
   };
 
-  const mergedRuntimeFiles = Object.assign({}, state.mountedShardFiles, state.files);
+  const mergedRuntimeFiles = Object.assign({}, state.mountedShardFiles, state.mountedAssetFiles, state.files);
 
   runnerWorker.postMessage(
     {
@@ -1920,6 +2950,7 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
       rows: state.ptyRows,
       ptySab: activePtySab,
       netSab: activeNetSab,
+      fbSab: activeFbSab,
       wasmBytes: wasmArrayBuffer,
     },
     [wasmArrayBuffer]
@@ -1931,10 +2962,12 @@ function executeCompiledWasm(requestId, wasmArrayBuffer, compileMs) {
 // -----------------------------------------------------------------------------
 async function triggerRun() {
   if (state.busyMode) return true;
+  ensureFbAudioContext();
   const reqId = ++state.requestSeq;
   state.activeRequestId = reqId;
   state.diagnostics = [];
   state.stages.clear();
+  state.peakHeapMb = 0;
   state.ptyWaitingInput = false;
   state.lastRunHadFiberError = false;
   cleanupRunState({ preservePortHistory: false });
@@ -1942,8 +2975,10 @@ async function triggerRun() {
   renderStagesPanel();
   applyDiagnosticsToEditor();
   clearTerminal();
-  if (state.activePanel !== 'network') {
-    switchOutputPanel('output');
+  if (state.features.framebuffer && state.activePanel === 'framebuffer') {
+    switchOutputPanel('framebuffer', { autoEnableFeature: false });
+  } else if (state.activePanel !== 'network' && state.features.output) {
+    switchOutputPanel('output', { autoEnableFeature: false });
   }
 
   state.stdin = el.stdinTextarea.value;
@@ -1968,7 +3003,9 @@ async function triggerRun() {
     }
   } else {
     state.mountedShardFiles = {};
+    state.mountedAssetFiles = {};
     state.installedShards = [];
+    state.downloadedAssets = [];
     state.syncedShardYml = null;
     renderInstalledShards();
   }
@@ -2059,6 +3096,8 @@ async function triggerShare() {
     entry: state.entry,
     release: state.release,
     stdin: state.stdin,
+    argv: state.argv,
+    features: state.features,
     files: state.files,
   });
   window.history.replaceState(null, '', hash);
@@ -2127,17 +3166,23 @@ function loadWorkspaceObject(ws) {
   state.diagnostics = [];
   state.stages.clear();
   state.syncedShardYml = null;
-  if (!('shard.yml' in state.files)) {
-    state.mountedShardFiles = {};
-    state.installedShards = [];
-    renderInstalledShards();
-  }
+  state.fbPixelatedManual = false;
+  state.fbFramesRendered = 0;
+  if (el.fbEmptyOverlay) el.fbEmptyOverlay.classList.remove('hidden');
+  state.mountedShardFiles = {};
+  state.mountedAssetFiles = {};
+  state.installedShards = [];
+  state.downloadedAssets = [];
+  renderInstalledShards();
+  state.features = computeInitialFeatures(ws);
+  state.activePanel = state.features.framebuffer ? 'framebuffer' : 'output';
   el.chkRelease.checked = state.release;
   el.stdinTextarea.value = state.stdin;
   el.argvInput.value = state.argv;
   syncQuickJumpSelect();
   renderDiagnosticsPanel();
   renderStagesPanel();
+  applyProgramFeaturesUI();
   selectFileTab(state.activeFile);
 }
 
@@ -2274,6 +3319,12 @@ function initExamplesCatalog() {
 
   const TRAIT_DEFS = [
     {
+      id: 'framebuffer',
+      label: 'FRAMEBUFFER',
+      icon: 'sparkles',
+      test: (ex) => Boolean(ex.framebuffer || (ex.features && ex.features.framebuffer)),
+    },
+    {
       id: 'multifile',
       label: 'MULTI-FILE',
       icon: 'file',
@@ -2409,7 +3460,9 @@ function initExamplesCatalog() {
     if (fileKeys.length > 1) metaParts.push(`${fileKeys.length} FILES`);
     else metaParts.push('1 FILE');
     if (hasShardYml) metaParts.push('SHARD.YML');
-    if (ex.interactive) {
+    if (ex.framebuffer || (ex.features && ex.features.framebuffer)) {
+      metaParts.push('FRAMEBUFFER');
+    } else if (ex.interactive) {
       metaParts.push(ex.category === 'prog_servers' ? 'LIVE SERVER' : 'LIVE TUI');
     } else if (ex.argv) {
       metaParts.push('ARGV');
@@ -2836,6 +3889,8 @@ async function boot() {
   state.release = Boolean(initialWs.release);
   state.stdin = initialWs.stdin || '';
   state.argv = initialWs.argv || '';
+  state.features = computeInitialFeatures(initialWs);
+  state.activePanel = state.features.framebuffer ? 'framebuffer' : 'output';
 
   el.chkRelease.checked = state.release;
   el.stdinTextarea.value = state.stdin;
@@ -2843,6 +3898,9 @@ async function boot() {
   syncQuickJumpSelect();
 
   initXterm();
+  initFramebufferPanel();
+  initStatsSidebar();
+  applyProgramFeaturesUI();
   clearTerminal('Press Run (Ctrl+Enter) to compile and execute Crystal directly in WebAssembly.');
 
   // Initialize CodeMirror 6
@@ -2885,6 +3943,15 @@ async function boot() {
           state.files[state.activeFile] = update.state.doc.toString();
           if (state.activeFile === 'shard.yml') {
             state.syncedShardYml = null;
+            const parsedCfg = parseShardYmlWavelliteConfig(state.files['shard.yml']);
+            if (parsedCfg.hasFeatures) {
+              for (const k of ['framebuffer', 'output', 'network', 'input']) {
+                if (parsedCfg.features[k] !== undefined) {
+                  state.features[k] = Boolean(parsedCfg.features[k]);
+                }
+              }
+              applyProgramFeaturesUI();
+            }
           }
           saveWorkspaceToLocal();
         }
@@ -2922,7 +3989,21 @@ async function boot() {
     },
     syncShards: (opts) => syncWorkspaceShards(opts),
     sendHttpRequest: () => sendUiHttpRequest(),
-    switchPanel: (name) => switchOutputPanel(name),
+    switchPanel: (name) => switchOutputPanel(name, { autoEnableFeature: true }),
+    setProgramFeature: (feat, enabled) => setProgramFeature(feat, enabled, { syncShardYml: true }),
+    getProgramFeatures: () => Object.assign({}, state.features),
+    toggleStatsSidebar: (open) => setStatsSidebarOpen(open === undefined ? !state.statsSidebarOpen : Boolean(open)),
+    isStatsSidebarOpen: () => Boolean(state.statsSidebarOpen),
+    sendFramebufferKey: (key, down = true, charCode = 0) => pushFbKeyEvent(key, down, charCode),
+    sendFramebufferMouse: (opts) => pushFbMouseState(opts),
+    getFramebufferStats: () => ({
+      active: state.fbActive,
+      width: state.fbWidth,
+      height: state.fbHeight,
+      fps: state.fbFps,
+      framesRendered: state.fbFramesRendered,
+      title: state.fbTitle,
+    }),
     openExamplesModal: (filterId) => examplesCtrl.openModal(filterId),
     resetExamplesFilters: () => examplesCtrl.resetAllFilters(),
     getExamplesCatalog: () => ({ tiers: EXAMPLE_TIERS, categories: EXAMPLE_CATEGORIES, examples: EXAMPLES }),

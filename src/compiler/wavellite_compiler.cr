@@ -13,6 +13,66 @@ require "file_utils"
 require "ecr/processor"
 require "compiler/requires"
 
+# Enforce Clang's exact WebAssembly C ABI (`WebAssemblyABIInfo`):
+# - Multi-element aggregates use `StructRet` (`sret`) for returns and `ByVal` for arguments
+# - Single-scalar structs / 1-element arrays unwrap directly to their scalar type
+# - `i1` (`Bool`) uses `ZExt`
+class Crystal::ABI::Wasm32 < Crystal::ABI
+  private def single_scalar_element(type : LLVM::Type) : LLVM::Type?
+    case type.kind
+    when .struct?
+      found : LLVM::Type? = nil
+      type.struct_element_types.each do |elem|
+        next if size(elem) == 0
+        return nil if found
+        found = elem
+      end
+      found ? single_scalar_element(found) : nil
+    when .array?
+      return nil unless type.array_size == 1
+      elem = type.element_type
+      return nil if size(elem) == 0
+      single_scalar_element(elem)
+    else
+      type
+    end
+  end
+
+  private def compute_return_type(rty, ret_def, context)
+    if !ret_def
+      ArgType.direct(context.void)
+    elsif aggregate?(rty)
+      if size(rty) == 0
+        ArgType.direct(context.void)
+      elsif scalar = single_scalar_element(rty)
+        attr = scalar == context.int1 ? LLVM::Attribute::ZExt : nil
+        ArgType.direct(rty, cast: scalar, attr: attr)
+      else
+        ArgType.indirect(rty, LLVM::Attribute::StructRet)
+      end
+    else
+      non_struct(rty, context)
+    end
+  end
+
+  private def compute_arg_types(atys, context)
+    atys.map do |t|
+      if aggregate?(t)
+        if size(t) == 0
+          ArgType.ignore(t)
+        elsif scalar = single_scalar_element(t)
+          attr = scalar == context.int1 ? LLVM::Attribute::ZExt : nil
+          ArgType.direct(t, cast: scalar, attr: attr)
+        else
+          ArgType.indirect(t, LLVM::Attribute::ByVal)
+        end
+      else
+        non_struct(t, context)
+      end
+    end
+  end
+end
+
 struct Exception::CallStack
   def self.setup_crash_handler : Nil
   end
@@ -413,6 +473,219 @@ class Crystal::CodeGenVisitor
       end
     end
   {% end %}
+
+  private class WavelliteFileLocalVarScanner < Crystal::Visitor
+    getter names : Set(String) = Set(String).new
+    @known_vars : Crystal::MetaVars
+
+    def initialize(@known_vars : Crystal::MetaVars)
+    end
+
+    def visit(node : Def | FunDef | Macro | ProcLiteral | LibDef | TypeDef | CStructOrUnionDef | EnumDef | Alias | AnnotationDef)
+      false
+    end
+
+    def visit(node : Var)
+      if @known_vars.has_key?(node.name)
+        @names << node.name
+      end
+      true
+    end
+
+    def visit(node : UninitializedVar)
+      if (v = node.var).is_a?(Var) && @known_vars.has_key?(v.name)
+        @names << v.name
+      end
+      true
+    end
+
+    def visit(node : ASTNode)
+      true
+    end
+  end
+
+  @wavellite_file_init_seq : Int32 = 0
+  @wavellite_in_file_init : Bool = false
+
+  private def wavellite_flatten_top_statements(node : ASTNode, out_list : Array(ASTNode)) : Nil
+    case node
+    when Expressions
+      node.expressions.each { |child| wavellite_flatten_top_statements(child, out_list) }
+    when ModuleDef
+      wavellite_flatten_top_statements(node.body, out_list)
+    when ClassDef
+      node.hook_expansions.try &.each { |hook| wavellite_flatten_top_statements(hook, out_list) }
+      wavellite_flatten_top_statements(node.body, out_list)
+    else
+      out_list << node
+    end
+  end
+
+  def visit(node : FileNode)
+    can_split = @program.codegen_target.wasm? &&
+                @llvm_mod == @main_mod &&
+                (context.fun == @main || @wavellite_in_file_init) &&
+                @ensure_exception_handlers.nil? &&
+                @rescue_block.nil? &&
+                @catch_pad.nil? &&
+                context.closure_vars.nil? &&
+                context.return_phi.nil? &&
+                context.break_phi.nil? &&
+                context.next_phi.nil? &&
+                context.while_block.nil?
+
+    unless can_split
+      return previous_def(node)
+    end
+
+    seq = (@wavellite_file_init_seq += 1)
+    fn_name = "__wavellite_file_init_#{seq}"
+    arg_types = [@main_llvm_context.int32, @main_llvm_context.void_pointer.pointer]
+    ret_void = @main_llvm_context.void
+    fn_llvm_type = LLVM::Type.function(arg_types, ret_void)
+    file_module = @program.file_module(node.filename)
+    vars = file_module.vars?
+    outer_type = context.type
+    prev_argc = @argc
+    prev_argv = @argv
+    prev_in_init = @wavellite_in_file_init
+
+    stmts = [] of ASTNode
+    wavellite_flatten_top_statements(node.node, stmts)
+    has_closures = vars ? !closured_vars(vars, file_module).nil? : false
+
+    file_typed_fn = in_main do
+      define_main_function(fn_name, fn_llvm_type, needs_alloca: true) do |func|
+        func.linkage = LLVM::Linkage::Internal
+        func.add_attribute_at(LLVM::AttributeIndex::FunctionIndex, enum_attribute(:no_inline))
+        func.personality_function = wasm_personality_fun.func
+        set_internal_fun_debug_location(func, fn_name, node.location)
+
+        file_ctx = Context.new(func, fn_llvm_type, outer_type)
+        file_ctx.return_type = @program.nil_type
+
+        with_context(file_ctx) do
+          @argc = func.params[0]
+          @argc.name = "argc"
+          @argv = func.params[1]
+          @argv.name = "argv"
+          @wavellite_in_file_init = true
+          @needs_value = false
+
+          if !has_closures && stmts.size > 20
+            stmt_vars = Array(Set(String)?).new(stmts.size, nil)
+            last_stmt = Hash(String, Int32).new
+            if vars && !vars.empty?
+              stmts.each_with_index do |st, idx|
+                scanner = WavelliteFileLocalVarScanner.new(vars)
+                st.accept(scanner)
+                unless scanner.names.empty?
+                  stmt_vars[idx] = scanner.names
+                  scanner.names.each { |vname| last_stmt[vname] = idx }
+                end
+              end
+            end
+
+            chunk_idx = 0
+            start_idx = 0
+            max_reach = 0
+            chunk_var_names = Set(String).new
+
+            stmts.each_with_index do |_st, idx|
+              if sv = stmt_vars[idx]
+                sv.each do |vname|
+                  chunk_var_names << vname
+                  reach = last_stmt[vname]
+                  max_reach = reach if reach > max_reach
+                end
+              end
+
+              if idx >= max_reach && (idx - start_idx + 1 >= 16 || chunk_var_names.size >= 24 || idx == stmts.size - 1)
+                c_start = start_idx
+                c_end = idx
+                c_vars = chunk_var_names
+                chunk_idx += 1
+                chunk_name = "__wavellite_file_chunk_#{seq}_#{chunk_idx}"
+                chunk_parent_argc = @argc
+                chunk_parent_argv = @argv
+
+                chunk_fn = in_main do
+                  define_main_function(chunk_name, fn_llvm_type, needs_alloca: true) do |cfunc|
+                    cfunc.linkage = LLVM::Linkage::Internal
+                    cfunc.add_attribute_at(LLVM::AttributeIndex::FunctionIndex, enum_attribute(:no_inline))
+                    cfunc.personality_function = wasm_personality_fun.func
+                    set_internal_fun_debug_location(cfunc, chunk_name, stmts[c_start].location || node.location)
+
+                    c_ctx = Context.new(cfunc, fn_llvm_type, outer_type)
+                    c_ctx.return_type = @program.nil_type
+                    with_context(c_ctx) do
+                      @argc = cfunc.params[0]
+                      @argc.name = "argc"
+                      @argv = cfunc.params[1]
+                      @argv.name = "argv"
+                      @wavellite_in_file_init = true
+                      @needs_value = false
+
+                      if vars && !c_vars.empty?
+                        sub_vars = MetaVars.new
+                        c_vars.each do |vname|
+                          if mv = vars[vname]?
+                            sub_vars[vname] = mv
+                          end
+                        end
+                        set_current_debug_location Location.new(node.filename, 1, 1) if @debug.line_numbers?
+                        alloca_non_closured_vars(sub_vars, file_module)
+                        emit_vars_debug_info(sub_vars) if @debug.variables?
+                      end
+
+                      c_start.upto(c_end) do |k|
+                        break if @builder.end
+                        accept stmts[k]
+                      end
+
+                      unless @builder.end
+                        clear_current_debug_location if @debug.line_numbers?
+                        ret
+                      end
+                    end
+                  end
+                end
+
+                @argc = chunk_parent_argc
+                @argv = chunk_parent_argv
+                @wavellite_in_file_init = true
+                call chunk_fn, [@argc, @argv] unless @builder.end
+
+                start_idx = idx + 1
+                max_reach = start_idx
+                chunk_var_names = Set(String).new
+              end
+            end
+          else
+            if vars
+              set_current_debug_location Location.new(node.filename, 1, 1) if @debug.line_numbers?
+              alloca_vars vars, file_module
+              emit_vars_debug_info(vars) if @debug.variables?
+            end
+            accept node.node
+          end
+
+          unless @builder.end
+            clear_current_debug_location if @debug.line_numbers?
+            ret
+          end
+        end
+      end
+    end
+
+    @argc = prev_argc
+    @argv = prev_argv
+    @wavellite_in_file_init = prev_in_init
+
+    call file_typed_fn, [@argc, @argv] unless @builder.end
+    @last = llvm_nil
+    false
+  end
 end
 
 class Crystal::Compiler::CompilationUnit
@@ -436,6 +709,24 @@ class Crystal::MacroInterpreter
       return @last
     elsif trimmed_cmd == "uname -s" || trimmed_cmd == "uname"
       @last = MacroId.new("Emscripten\n")
+      return @last
+    elsif trimmed_cmd == "date" || trimmed_cmd.starts_with?("date ")
+      now = Time.utc
+      if plus_idx = trimmed_cmd.index('+')
+        fmt = trimmed_cmd[(plus_idx + 1)..].strip
+        if (fmt.starts_with?('"') && fmt.ends_with?('"')) || (fmt.starts_with?('\'') && fmt.ends_with?('\''))
+          fmt = fmt[1..-2]
+        end
+        fmt = fmt.gsub("%Z", "UTC")
+        formatted = begin
+          now.to_s(fmt)
+        rescue
+          now.to_s("%Y-%m-%d %H:%M:%S UTC")
+        end
+        @last = MacroId.new("#{formatted}\n")
+      else
+        @last = MacroId.new("#{now.to_s("%a %b %e %H:%M:%S UTC %Y")}\n")
+      end
       return @last
     end
 
@@ -572,6 +863,7 @@ module WavelliteEmbeddedCompiler
     module Wavellite
       module RuntimeHooks
         @@net_poller : (-> Bool)? = nil
+        @@in_frame_tick : Bool = false
 
         def self.register_net_poller(&block : -> Bool) : Nil
           @@net_poller = block
@@ -585,8 +877,183 @@ module WavelliteEmbeddedCompiler
             false
           end
         end
+
+        def self.on_frame_tick! : Nil
+          return if @@in_frame_tick
+          @@in_frame_tick = true
+          begin
+            if ev = Crystal::Scheduler.event_loop?
+              ev.run(blocking: false)
+            else
+              poll_network!
+            end
+            if Crystal::Scheduler.wavellite_has_ready_fibers?
+              Fiber.yield
+            end
+          ensure
+            @@in_frame_tick = false
+          end
+        end
       end
     end
+
+    class Crystal::Scheduler
+      # :nodoc:
+      getter thread : Thread
+
+      # :nodoc:
+      def detach_syscall? : Bool
+        false
+      end
+
+      # :nodoc:
+      def self.wavellite_has_ready_fibers? : Bool
+        if sched = Thread.current?.try(&.scheduler?)
+          !sched.@runnables.empty?
+        else
+          false
+        end
+      end
+    end
+
+    fun sched_yield : Int32
+      Fiber.yield
+      0
+    end
+
+    fun __wavellite_on_frame_tick : Void
+      Wavellite::RuntimeHooks.on_frame_tick!
+    end
+
+    {% if flag?(:without_mt) && !Fiber.has_constant?("ExecutionContext") %}
+      # Cooperative single-threaded `Fiber::ExecutionContext` shim for WebAssembly (`-Dwithout_mt`)
+      # so Crystal 1.15+ apps and shards (such as `D-Shwagginz/doo-cr` v0.1 & v0.2+) that use
+      # `ExecutionContext::Isolated`, `Monitor`, `Concurrent`, `Parallel`, or `.default` run seamlessly.
+      module Fiber::ExecutionContext
+        class ThreadPool
+          def detach(thread : Thread) : Nil
+          end
+
+          def checkout(scheduler : Crystal::Scheduler) : Nil
+          end
+        end
+
+        class Monitor
+          @busy : Bool = false
+
+          private def transfer_schedulers_blocked_on_syscall : Nil
+          end
+        end
+
+        def self.thread_pool : ThreadPool
+          @@thread_pool ||= ThreadPool.new
+        end
+
+        def self.default_workers_count : Int32
+          1
+        end
+
+        def self.default : Parallel
+          @@default ||= Parallel.new("default", 1)
+        end
+
+        def self.current : ExecutionContext
+          default
+        end
+
+        def self.current? : ExecutionContext?
+          default
+        end
+
+        def self.each(& : ExecutionContext ->) : Nil
+          yield default
+        end
+
+        def each_scheduler(& : Crystal::Scheduler ->) : Nil
+          if sched = Thread.current?.try(&.scheduler?)
+            yield sched
+          end
+        end
+
+        def spawn(*, name : String? = nil, same_thread : Bool = false, &block : ->) : Fiber
+          ::spawn(name: name, &block)
+        end
+
+        class Parallel
+          include Fiber::ExecutionContext
+
+          getter name : String
+          getter capacity : Int32
+
+          def initialize(@name : String = "parallel", @capacity : Int32 = 1)
+          end
+
+          def size : Int32
+            1
+          end
+
+          def resize(maximum : Int32) : Nil
+            @capacity = maximum.clamp(1..)
+          end
+        end
+
+        class Concurrent
+          include Fiber::ExecutionContext
+
+          getter name : String
+
+          def initialize(@name : String = "concurrent", *_args, **_kwargs)
+          end
+
+          def resize(maximum : Int32) : Nil
+          end
+        end
+
+        class Isolated
+          include Fiber::ExecutionContext
+
+          getter name : String
+          @fiber : Fiber? = nil
+          @done : Bool = false
+          @exception : Exception? = nil
+          @waiters = Deque(Fiber).new
+
+          def initialize(@name : String = "isolated", @spawn_context : Fiber::ExecutionContext = Fiber::ExecutionContext.default, &func : ->)
+            @fiber = ::spawn(name: @name) do
+              begin
+                func.call
+              rescue ex
+                @exception = ex
+              ensure
+                @done = true
+                while w = @waiters.shift?
+                  w.enqueue
+                end
+              end
+            end
+            Fiber.yield
+          end
+
+          def wait : Nil
+            until @done
+              @waiters << Fiber.current
+              Fiber.suspend
+            end
+            if ex = @exception
+              raise ex
+            end
+          end
+
+          def join : Nil
+            wait
+          end
+
+          def status : String
+            @done ? "shutdown" : "running"
+          end
+        end
+      end
+    {% end %}
 
     module Crystal::System::FileDescriptor
       private def system_lock(blocking : Bool, exclusive : Bool) : Nil
@@ -2069,8 +2536,531 @@ module WavelliteEmbeddedCompiler
     if !data_ptr.null? && len > 0
       sha_str = sha_ptr.null? ? "embedded" : String.new(sha_ptr)
       Crystal::VirtualFS.register_embedded_stdlib(Slice.new(data_ptr, len.to_i), sha_str)
-      @@stdlib_src_dir = Crystal::VirtualFS.ensure_stdlib_dir(resolved_cache)
+      if std_dir = Crystal::VirtualFS.ensure_stdlib_dir(resolved_cache)
+        overlay_pure_crystal_digests(std_dir)
+        @@stdlib_src_dir = std_dir
+      end
     end
+  end
+
+  STDLIB_DIGEST_MD5_CR = <<-'CRYSTAL'
+    require "./digest"
+
+    {% if flag?(:without_openssl) %}
+      require "crystal/digest/md5"
+
+      class Digest::MD5 < ::Crystal::Digest::MD5
+        extend ::Digest::ClassMethods
+
+        protected def copy_from_md5(other : MD5)
+          @i = other.@i
+          @buf = other.@buf
+          @in = other.@in
+          @finished = other.@finished
+        end
+
+        def dup : MD5
+          c = MD5.new
+          c.copy_from_md5(self)
+          c
+        end
+      end
+    {% else %}
+      require "openssl/digest"
+
+      class Digest::MD5 < ::OpenSSL::Digest
+        extend ClassMethods
+
+        def initialize
+          super("MD5")
+        end
+
+        protected def initialize(ctx : LibCrypto::EVP_MD_CTX)
+          super("MD5", ctx)
+        end
+
+        def dup
+          self.class.new(dup_ctx)
+        end
+      end
+    {% end %}
+  CRYSTAL
+
+  STDLIB_DIGEST_SHA1_CR = <<-'CRYSTAL'
+    require "./digest"
+
+    {% if flag?(:without_openssl) %}
+      require "crystal/digest/sha1"
+
+      class Digest::SHA1 < ::Crystal::Digest::SHA1
+        extend ::Digest::ClassMethods
+
+        protected def copy_from_sha1(other : SHA1)
+          @intermediate_hash = other.@intermediate_hash
+          @length_low = other.@length_low
+          @length_high = other.@length_high
+          @message_block_index = other.@message_block_index
+          @message_block = other.@message_block
+          @finished = other.@finished
+        end
+
+        def dup : SHA1
+          c = SHA1.new
+          c.copy_from_sha1(self)
+          c
+        end
+      end
+    {% else %}
+      require "openssl/digest"
+
+      class Digest::SHA1 < ::OpenSSL::Digest
+        extend ClassMethods
+
+        def initialize
+          super("SHA1")
+        end
+
+        protected def initialize(ctx : LibCrypto::EVP_MD_CTX)
+          super("SHA1", ctx)
+        end
+
+        def dup
+          self.class.new(dup_ctx)
+        end
+      end
+    {% end %}
+  CRYSTAL
+
+  STDLIB_DIGEST_SHA256_CR = <<-'CRYSTAL'
+    require "./digest"
+
+    {% if flag?(:without_openssl) %}
+      class Digest::SHA256 < ::Digest
+        extend ::Digest::ClassMethods
+
+        K = StaticArray[
+          0x428a2f98_u32, 0x71374491_u32, 0xb5c0fbcf_u32, 0xe9b5dba5_u32,
+          0x3956c25b_u32, 0x59f111f1_u32, 0x923f82a4_u32, 0xab1c5ed5_u32,
+          0xd807aa98_u32, 0x12835b01_u32, 0x243185be_u32, 0x550c7dc3_u32,
+          0x72be5d74_u32, 0x80deb1fe_u32, 0x9bdc06a7_u32, 0xc19bf174_u32,
+          0xe49b69c1_u32, 0xefbe4786_u32, 0x0fc19dc6_u32, 0x240ca1cc_u32,
+          0x2de92c6f_u32, 0x4a7484aa_u32, 0x5cb0a9dc_u32, 0x76f988da_u32,
+          0x983e5152_u32, 0xa831c66d_u32, 0xb00327c8_u32, 0xbf597fc7_u32,
+          0xc6e00bf3_u32, 0xd5a79147_u32, 0x06ca6351_u32, 0x14292967_u32,
+          0x27b70a85_u32, 0x2e1b2138_u32, 0x4d2c6dfc_u32, 0x53380d13_u32,
+          0x650a7354_u32, 0x766a0abb_u32, 0x81c2c92e_u32, 0x92722c85_u32,
+          0xa2bfe8a1_u32, 0xa81a664b_u32, 0xc24b8b70_u32, 0xc76c51a3_u32,
+          0xd192e819_u32, 0xd6990624_u32, 0xf40e3585_u32, 0x106aa070_u32,
+          0x19a4c116_u32, 0x1e376c08_u32, 0x2748774c_u32, 0x34b0bcb5_u32,
+          0x391c0cb3_u32, 0x4ed8aa4a_u32, 0x5b9cca4f_u32, 0x682e6ff3_u32,
+          0x748f82ee_u32, 0x78a5636f_u32, 0x84c87814_u32, 0x8cc70208_u32,
+          0x90befffa_u32, 0xa4506ceb_u32, 0xbef9a3f7_u32, 0xc67178f2_u32,
+        ]
+
+        @state = StaticArray(UInt32, 8).new(0_u32)
+        @buffer = StaticArray(UInt8, 64).new(0_u8)
+        @buffer_len : Int32 = 0
+        @total_bytes : UInt64 = 0_u64
+
+        def initialize
+          reset_impl
+        end
+
+        protected def copy_from(other : SHA256)
+          @state = other.@state
+          @buffer = other.@buffer
+          @buffer_len = other.@buffer_len
+          @total_bytes = other.@total_bytes
+          @finished = other.@finished
+        end
+
+        def dup : SHA256
+          c = SHA256.new
+          c.copy_from(self)
+          c
+        end
+
+        def digest_size : Int32
+          32
+        end
+
+        private def reset_impl : Nil
+          @state[0] = 0x6a09e667_u32
+          @state[1] = 0xbb67ae85_u32
+          @state[2] = 0x3c6ef372_u32
+          @state[3] = 0xa54ff53a_u32
+          @state[4] = 0x510e527f_u32
+          @state[5] = 0x9b05688c_u32
+          @state[6] = 0x1f83d9ab_u32
+          @state[7] = 0x5be0cd19_u32
+          @buffer_len = 0
+          @total_bytes = 0_u64
+        end
+
+        private def update_impl(data : Bytes) : Nil
+          return if data.empty?
+          @total_bytes &+= data.size.to_u64
+          idx = 0
+          len = data.size
+
+          if @buffer_len > 0
+            take = Math.min(64 - @buffer_len, len)
+            data[0, take].copy_to(@buffer.to_slice + @buffer_len)
+            @buffer_len += take
+            idx += take
+            if @buffer_len == 64
+              compress(@buffer.to_unsafe)
+              @buffer_len = 0
+            end
+          end
+
+          while idx + 64 <= len
+            compress(data.to_unsafe + idx)
+            idx += 64
+          end
+
+          rem = len - idx
+          if rem > 0
+            data[idx, rem].copy_to(@buffer.to_slice)
+            @buffer_len = rem
+          end
+        end
+
+        private def final_impl(dst : Bytes) : Nil
+          bit_len = @total_bytes &* 8_u64
+          @buffer[@buffer_len] = 0x80_u8
+          @buffer_len += 1
+
+          if @buffer_len > 56
+            while @buffer_len < 64
+              @buffer[@buffer_len] = 0_u8
+              @buffer_len += 1
+            end
+            compress(@buffer.to_unsafe)
+            @buffer_len = 0
+          end
+
+          while @buffer_len < 56
+            @buffer[@buffer_len] = 0_u8
+            @buffer_len += 1
+          end
+
+          8.times do |i|
+            @buffer[56 + i] = ((bit_len >> (56 - i * 8)) & 0xff_u64).to_u8
+          end
+          compress(@buffer.to_unsafe)
+          @buffer_len = 0
+
+          8.times do |i|
+            v = @state[i]
+            base = i * 4
+            dst[base] = ((v >> 24) & 0xff_u32).to_u8
+            dst[base + 1] = ((v >> 16) & 0xff_u32).to_u8
+            dst[base + 2] = ((v >> 8) & 0xff_u32).to_u8
+            dst[base + 3] = (v & 0xff_u32).to_u8
+          end
+        end
+
+        private def compress(block : UInt8*) : Nil
+          w = uninitialized UInt32[64]
+          16.times do |i|
+            off = i * 4
+            w[i] = (block[off].to_u32 << 24) |
+                   (block[off + 1].to_u32 << 16) |
+                   (block[off + 2].to_u32 << 8) |
+                   block[off + 3].to_u32
+          end
+
+          16.upto(63) do |i|
+            s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3)
+            s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10)
+            w[i] = w[i - 16] &+ s0 &+ w[i - 7] &+ s1
+          end
+
+          a = @state[0]
+          b = @state[1]
+          c = @state[2]
+          d = @state[3]
+          e = @state[4]
+          f = @state[5]
+          g = @state[6]
+          h = @state[7]
+
+          64.times do |i|
+            s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25)
+            ch = (e & f) ^ ((~e) & g)
+            t1 = h &+ s1 &+ ch &+ K[i] &+ w[i]
+            s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)
+            maj = (a & b) ^ (a & c) ^ (b & c)
+            t2 = s0 &+ maj
+
+            h = g
+            g = f
+            f = e
+            e = d &+ t1
+            d = c
+            c = b
+            b = a
+            a = t1 &+ t2
+          end
+
+          @state[0] &+= a
+          @state[1] &+= b
+          @state[2] &+= c
+          @state[3] &+= d
+          @state[4] &+= e
+          @state[5] &+= f
+          @state[6] &+= g
+          @state[7] &+= h
+        end
+      end
+    {% else %}
+      require "openssl/digest"
+
+      class Digest::SHA256 < ::OpenSSL::Digest
+        extend ClassMethods
+
+        def initialize
+          super("SHA256")
+        end
+
+        protected def initialize(ctx : LibCrypto::EVP_MD_CTX)
+          super("SHA256", ctx)
+        end
+
+        def dup
+          self.class.new(dup_ctx)
+        end
+      end
+    {% end %}
+  CRYSTAL
+
+  STDLIB_DIGEST_SHA512_CR = <<-'CRYSTAL'
+    require "./digest"
+
+    {% if flag?(:without_openssl) %}
+      class Digest::SHA512 < ::Digest
+        extend ::Digest::ClassMethods
+
+        K = StaticArray[
+          0x428a2f98d728ae22_u64, 0x7137449123ef65cd_u64, 0xb5c0fbcfec4d3b2f_u64, 0xe9b5dba58189dbbc_u64,
+          0x3956c25bf348b538_u64, 0x59f111f1b605d019_u64, 0x923f82a4af194f9b_u64, 0xab1c5ed5da6d8118_u64,
+          0xd807aa98a3030242_u64, 0x12835b0145706fbe_u64, 0x243185be4ee4b28c_u64, 0x550c7dc3d5ffb4e2_u64,
+          0x72be5d74f27b896f_u64, 0x80deb1fe3b1696b1_u64, 0x9bdc06a725c71235_u64, 0xc19bf174cf692694_u64,
+          0xe49b69c19ef14ad2_u64, 0xefbe4786384f25e3_u64, 0x0fc19dc68b8cd5b5_u64, 0x240ca1cc77ac9c65_u64,
+          0x2de92c6f592b0275_u64, 0x4a7484aa6ea6e483_u64, 0x5cb0a9dcbd41fbd4_u64, 0x76f988da831153b5_u64,
+          0x983e5152ee66dfab_u64, 0xa831c66d2db43210_u64, 0xb00327c898fb213f_u64, 0xbf597fc7beef0ee4_u64,
+          0xc6e00bf33da88fc2_u64, 0xd5a79147930aa725_u64, 0x06ca6351e003826f_u64, 0x142929670a0e6e70_u64,
+          0x27b70a8546d22ffc_u64, 0x2e1b21385c26c926_u64, 0x4d2c6dfc5ac42aed_u64, 0x53380d139d95b3df_u64,
+          0x650a73548baf63de_u64, 0x766a0abb3c77b2a8_u64, 0x81c2c92e47edaee6_u64, 0x92722c851482353b_u64,
+          0xa2bfe8a14cf10364_u64, 0xa81a664bbc423001_u64, 0xc24b8b70d0f89791_u64, 0xc76c51a30654be30_u64,
+          0xd192e819d6ef5218_u64, 0xd69906245565a910_u64, 0xf40e35855771202a_u64, 0x106aa07032bbd1b8_u64,
+          0x19a4c116b8d2d0c8_u64, 0x1e376c085141ab53_u64, 0x2748774cdf8eeb99_u64, 0x34b0bcb5e19b48a8_u64,
+          0x391c0cb3c5c95a63_u64, 0x4ed8aa4ae3418acb_u64, 0x5b9cca4f7763e373_u64, 0x682e6ff3d6b2b8a3_u64,
+          0x748f82ee5defb2fc_u64, 0x78a5636f43172f60_u64, 0x84c87814a1f0ab72_u64, 0x8cc702081a6439ec_u64,
+          0x90befffa23631e28_u64, 0xa4506cebde82bde9_u64, 0xbef9a3f7b2c67915_u64, 0xc67178f2e372532b_u64,
+          0xca273eceea26619c_u64, 0xd186b8c721c0c207_u64, 0xeada7dd6cde0eb1e_u64, 0xf57d4f7fee6ed178_u64,
+          0x06f067aa72176fba_u64, 0x0a637dc5a2c898a6_u64, 0x113f9804bef90dae_u64, 0x1b710b35131c471b_u64,
+          0x28db77f523047d84_u64, 0x32caab7b40c72493_u64, 0x3c9ebe0a15c9bebc_u64, 0x431d67c49c100d4c_u64,
+          0x4cc5d4becb3e42b6_u64, 0x597f299cfc657e2a_u64, 0x5fcb6fab3ad6faec_u64, 0x6c44198c4a475817_u64,
+        ]
+
+        @state = StaticArray(UInt64, 8).new(0_u64)
+        @buffer = StaticArray(UInt8, 128).new(0_u8)
+        @buffer_len : Int32 = 0
+        @total_low : UInt64 = 0_u64
+        @total_high : UInt64 = 0_u64
+
+        def initialize
+          reset_impl
+        end
+
+        protected def copy_from(other : SHA512)
+          @state = other.@state
+          @buffer = other.@buffer
+          @buffer_len = other.@buffer_len
+          @total_low = other.@total_low
+          @total_high = other.@total_high
+          @finished = other.@finished
+        end
+
+        def dup : SHA512
+          c = SHA512.new
+          c.copy_from(self)
+          c
+        end
+
+        def digest_size : Int32
+          64
+        end
+
+        private def reset_impl : Nil
+          @state[0] = 0x6a09e667f3bcc908_u64
+          @state[1] = 0xbb67ae8584caa73b_u64
+          @state[2] = 0x3c6ef372fe94f82b_u64
+          @state[3] = 0xa54ff53a5f1d36f1_u64
+          @state[4] = 0x510e527fade682d1_u64
+          @state[5] = 0x9b05688c2b3e6c1f_u64
+          @state[6] = 0x1f83d9abfb41bd6b_u64
+          @state[7] = 0x5be0cd19137e2179_u64
+          @buffer_len = 0
+          @total_low = 0_u64
+          @total_high = 0_u64
+        end
+
+        private def update_impl(data : Bytes) : Nil
+          return if data.empty?
+          bits = data.size.to_u64 &* 8_u64
+          new_low = @total_low &+ bits
+          @total_high &+= 1_u64 if new_low < @total_low
+          @total_high &+= (data.size.to_u64 >> 61)
+          @total_low = new_low
+
+          idx = 0
+          len = data.size
+
+          if @buffer_len > 0
+            take = Math.min(128 - @buffer_len, len)
+            data[0, take].copy_to(@buffer.to_slice + @buffer_len)
+            @buffer_len += take
+            idx += take
+            if @buffer_len == 128
+              compress(@buffer.to_unsafe)
+              @buffer_len = 0
+            end
+          end
+
+          while idx + 128 <= len
+            compress(data.to_unsafe + idx)
+            idx += 128
+          end
+
+          rem = len - idx
+          if rem > 0
+            data[idx, rem].copy_to(@buffer.to_slice)
+            @buffer_len = rem
+          end
+        end
+
+        private def final_impl(dst : Bytes) : Nil
+          @buffer[@buffer_len] = 0x80_u8
+          @buffer_len += 1
+
+          if @buffer_len > 112
+            while @buffer_len < 128
+              @buffer[@buffer_len] = 0_u8
+              @buffer_len += 1
+            end
+            compress(@buffer.to_unsafe)
+            @buffer_len = 0
+          end
+
+          while @buffer_len < 112
+            @buffer[@buffer_len] = 0_u8
+            @buffer_len += 1
+          end
+
+          8.times do |i|
+            @buffer[112 + i] = ((@total_high >> (56 - i * 8)) & 0xff_u64).to_u8
+            @buffer[120 + i] = ((@total_low >> (56 - i * 8)) & 0xff_u64).to_u8
+          end
+          compress(@buffer.to_unsafe)
+          @buffer_len = 0
+
+          8.times do |i|
+            v = @state[i]
+            base = i * 8
+            8.times do |j|
+              dst[base + j] = ((v >> (56 - j * 8)) & 0xff_u64).to_u8
+            end
+          end
+        end
+
+        private def compress(block : UInt8*) : Nil
+          w = uninitialized UInt64[80]
+          16.times do |i|
+            off = i * 8
+            w[i] = (block[off].to_u64 << 56) |
+                   (block[off + 1].to_u64 << 48) |
+                   (block[off + 2].to_u64 << 40) |
+                   (block[off + 3].to_u64 << 32) |
+                   (block[off + 4].to_u64 << 24) |
+                   (block[off + 5].to_u64 << 16) |
+                   (block[off + 6].to_u64 << 8) |
+                   block[off + 7].to_u64
+          end
+
+          16.upto(79) do |i|
+            s0 = w[i - 15].rotate_right(1) ^ w[i - 15].rotate_right(8) ^ (w[i - 15] >> 7)
+            s1 = w[i - 2].rotate_right(19) ^ w[i - 2].rotate_right(61) ^ (w[i - 2] >> 6)
+            w[i] = w[i - 16] &+ s0 &+ w[i - 7] &+ s1
+          end
+
+          a = @state[0]
+          b = @state[1]
+          c = @state[2]
+          d = @state[3]
+          e = @state[4]
+          f = @state[5]
+          g = @state[6]
+          h = @state[7]
+
+          80.times do |i|
+            s1 = e.rotate_right(14) ^ e.rotate_right(18) ^ e.rotate_right(41)
+            ch = (e & f) ^ ((~e) & g)
+            t1 = h &+ s1 &+ ch &+ K[i] &+ w[i]
+            s0 = a.rotate_right(28) ^ a.rotate_right(34) ^ a.rotate_right(39)
+            maj = (a & b) ^ (a & c) ^ (b & c)
+            t2 = s0 &+ maj
+
+            h = g
+            g = f
+            f = e
+            e = d &+ t1
+            d = c
+            c = b
+            b = a
+            a = t1 &+ t2
+          end
+
+          @state[0] &+= a
+          @state[1] &+= b
+          @state[2] &+= c
+          @state[3] &+= d
+          @state[4] &+= e
+          @state[5] &+= f
+          @state[6] &+= g
+          @state[7] &+= h
+        end
+      end
+    {% else %}
+      require "openssl/digest"
+
+      class Digest::SHA512 < ::OpenSSL::Digest
+        extend ClassMethods
+
+        def initialize
+          super("SHA512")
+        end
+
+        protected def initialize(ctx : LibCrypto::EVP_MD_CTX)
+          super("SHA512", ctx)
+        end
+
+        def dup
+          self.class.new(dup_ctx)
+        end
+      end
+    {% end %}
+  CRYSTAL
+
+  private def self.overlay_pure_crystal_digests(std_dir : String) : Nil
+    digest_dir = File.join(std_dir, "digest")
+    Dir.mkdir_p(digest_dir)
+    File.write(File.join(digest_dir, "md5.cr"), STDLIB_DIGEST_MD5_CR)
+    File.write(File.join(digest_dir, "sha1.cr"), STDLIB_DIGEST_SHA1_CR)
+    File.write(File.join(digest_dir, "sha256.cr"), STDLIB_DIGEST_SHA256_CR)
+    File.write(File.join(digest_dir, "sha512.cr"), STDLIB_DIGEST_SHA512_CR)
   end
 
   def self.invoke_lld(args : Array(String)) : Tuple(Int32, String)
@@ -2187,6 +3177,7 @@ module WavelliteEmbeddedCompiler
       "--export=__wasm_call_ctors",
       "--export-if-defined=__wasm_apply_data_relocs",
       "--export=__wavellite_user_entry",
+      "--export-if-defined=__wavellite_on_frame_tick",
       "--export-if-defined=__crystal_wasm_fiber_trampoline",
       "--export-if-defined=__crystal_wasm_fiber_swap",
       "--export-if-defined=main",
@@ -2208,7 +3199,7 @@ module WavelliteEmbeddedCompiler
     # because Binaryen's `asyncify-removelist` relies on the Wasm `name` custom section!
     lld_argv.concat(object_names)
 
-    ["libgc.a", "libpcre2-8.a", "libz.a", "libyaml.a"].each do |ar_name|
+    ["libgc.a", "libpcre2-8.a", "libz.a", "libyaml.a", "libraylib.a", "libraygui.a", "libADLMIDI.a"].each do |ar_name|
       ar_path = File.join(kit_dir, ar_name)
       lld_argv << ar_path if File.exists?(ar_path)
     end

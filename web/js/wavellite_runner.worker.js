@@ -38,6 +38,35 @@ const NET_READ_POS = 2;
 const NET_RING_OFFSET = 64;
 const NET_RING_SIZE = 262144;
 
+// Framebuffer SharedArrayBuffer Int32 & Uint8 control indices (4096 bytes)
+const FB_SEQ = 0;
+const FB_SHOULD_CLOSE = 1;
+const FB_FOCUSED = 2;
+const FB_RESIZED_FLAG = 3;
+const FB_WIDTH = 4;
+const FB_HEIGHT = 5;
+const FB_MOUSE_X = 6;
+const FB_MOUSE_Y = 7;
+const FB_MOUSE_DX_Q8 = 8;
+const FB_MOUSE_DY_Q8 = 9;
+const FB_MOUSE_BUTTONS = 10;
+const FB_WHEEL_X_Q8 = 11;
+const FB_WHEEL_Y_Q8 = 12;
+const FB_CURSOR_ON_SCREEN = 13;
+const FB_CURSOR_LOCKED = 14;
+const FB_AUDIO_QUEUED_FRAMES = 15;
+const FB_KEY_Q_HEAD = 16;
+const FB_KEY_Q_TAIL = 17;
+const FB_CHAR_Q_HEAD = 18;
+const FB_CHAR_Q_TAIL = 19;
+const FB_TOUCH_COUNT = 20;
+const FB_INFLIGHT_FRAMES = 21;
+const FB_KEY_Q_BASE = 32;
+const FB_CHAR_Q_BASE = 96;
+const FB_TOUCH_BASE = 160;
+const FB_KEYDOWN_BYTE_OFFSET = 1024;
+const FB_QUEUE_MASK = 63;
+
 function readULEB128(bytes, state) {
   let result = 0;
   let shift = 0;
@@ -298,6 +327,23 @@ self.onmessage = async function (e) {
   const hasNetSab = Boolean(data.netSab && typeof SharedArrayBuffer !== 'undefined' && data.netSab instanceof SharedArrayBuffer);
   const netCtrl = hasNetSab ? new Int32Array(data.netSab, 0, 16) : null;
   const netRing = hasNetSab ? new Uint8Array(data.netSab, NET_RING_OFFSET, NET_RING_SIZE) : null;
+
+  const hasFbSab = Boolean(data.fbSab && typeof SharedArrayBuffer !== 'undefined' && data.fbSab instanceof SharedArrayBuffer);
+  const fbCtrl = hasFbSab ? new Int32Array(data.fbSab, 0, 256) : null;
+  const fbKeyDown = hasFbSab ? new Uint8Array(data.fbSab, FB_KEYDOWN_BYTE_OFFSET, 512) : null;
+
+  let fbGlCanvas = null;
+  let fbGlCtx = null;
+  let fbGlHandle = 0;
+  let fbGlRuntime = null;
+  let fbPresentCanvas = null;
+  let fbPresentCtx = null;
+  let fbWidth = 0;
+  let fbHeight = 0;
+  let fbActive = false;
+  let fbClipboard = '';
+  let audioEstEndMs = 0;
+  let audioSampleRate = 44100;
 
   let localRawMode = 0;
   let localEchoMode = 1;
@@ -773,6 +819,321 @@ self.onmessage = async function (e) {
         wsId: wsId | 0,
       });
     },
+
+    // -------------------------------------------------------------------------
+    // Raylib 6.0 OffscreenCanvas WebGL2 Framebuffer & WebAudio Host Bridges
+    // -------------------------------------------------------------------------
+    fbInit: function (glRuntime, width, height, title, flags) {
+      const w = Math.max(16, Math.min(4096, width | 0));
+      const h = Math.max(16, Math.min(4096, height | 0));
+      fbWidth = w;
+      fbHeight = h;
+      fbGlRuntime = glRuntime;
+
+      if (typeof OffscreenCanvas === 'undefined') {
+        return -1;
+      }
+
+      try {
+        const msaa = ((flags | 0) & 0x00000020) !== 0; // FLAG_MSAA_4X_HINT
+        fbGlCanvas = new OffscreenCanvas(w, h);
+        const attrs = {
+          alpha: false,
+          depth: true,
+          stencil: true,
+          antialias: msaa,
+          preserveDrawingBuffer: true,
+          powerPreference: 'high-performance',
+        };
+        fbGlCtx = fbGlCanvas.getContext('webgl2', attrs);
+        if (!fbGlCtx) {
+          return -1;
+        }
+
+        if (glRuntime && typeof glRuntime.registerContext === 'function') {
+          if (fbGlHandle && typeof glRuntime.deleteContext === 'function') {
+            try { glRuntime.deleteContext(fbGlHandle); } catch (_) {}
+          }
+          fbGlHandle = glRuntime.registerContext(fbGlCtx, {
+            majorVersion: 2,
+            minorVersion: 0,
+            enableExtensionsByDefault: 1,
+            explicitSwapControl: 0,
+            renderViaOffscreenBackBuffer: 0,
+          });
+          glRuntime.makeContextCurrent(fbGlHandle);
+        }
+
+        fbPresentCanvas = new OffscreenCanvas(w, h);
+        fbPresentCtx = fbPresentCanvas.getContext('2d', { alpha: false });
+        fbActive = true;
+
+        if (fbCtrl) {
+          Atomics.store(fbCtrl, FB_WIDTH, w);
+          Atomics.store(fbCtrl, FB_HEIGHT, h);
+          Atomics.store(fbCtrl, FB_SHOULD_CLOSE, 0);
+          Atomics.store(fbCtrl, FB_INFLIGHT_FRAMES, 0);
+        }
+
+        flushOut(false);
+        flushErr(false);
+        self.postMessage({
+          type: 'fb-init',
+          requestId: data.requestId,
+          width: w,
+          height: h,
+          title: title || 'Wavellite Framebuffer',
+          flags: flags | 0,
+        });
+        return 0;
+      } catch (err) {
+        errBuf.push(...encoder.encode('\n[Framebuffer Init Error] ' + (err && err.message ? err.message : String(err)) + '\n'));
+        flushErr(false);
+        return -1;
+      }
+    },
+
+    fbClose: function () {
+      if (!fbActive) return;
+      fbActive = false;
+      if (fbGlRuntime && fbGlHandle && typeof fbGlRuntime.deleteContext === 'function') {
+        try { fbGlRuntime.deleteContext(fbGlHandle); } catch (_) {}
+      }
+      fbGlHandle = 0;
+      fbGlCtx = null;
+      fbGlCanvas = null;
+      fbPresentCtx = null;
+      fbPresentCanvas = null;
+      self.postMessage({
+        type: 'fb-close',
+        requestId: data.requestId,
+      });
+    },
+
+    fbSetTitle: function (title) {
+      self.postMessage({
+        type: 'fb-title',
+        requestId: data.requestId,
+        title: title || 'Wavellite Framebuffer',
+      });
+    },
+
+    fbSetSize: function (width, height) {
+      const w = Math.max(16, Math.min(4096, width | 0));
+      const h = Math.max(16, Math.min(4096, height | 0));
+      fbWidth = w;
+      fbHeight = h;
+      if (fbGlCanvas) {
+        fbGlCanvas.width = w;
+        fbGlCanvas.height = h;
+      }
+      if (fbPresentCanvas) {
+        fbPresentCanvas.width = w;
+        fbPresentCanvas.height = h;
+      }
+      if (fbCtrl) {
+        Atomics.store(fbCtrl, FB_WIDTH, w);
+        Atomics.store(fbCtrl, FB_HEIGHT, h);
+      }
+      self.postMessage({
+        type: 'fb-resize',
+        requestId: data.requestId,
+        width: w,
+        height: h,
+      });
+    },
+
+    fbSetCursorState: function (hidden, locked, cursorShape) {
+      self.postMessage({
+        type: 'fb-cursor',
+        requestId: data.requestId,
+        hidden: Boolean(hidden),
+        locked: Boolean(locked),
+        cursor: cursorShape | 0,
+      });
+    },
+
+    fbSetClipboard: function (text) {
+      fbClipboard = String(text || '');
+      self.postMessage({
+        type: 'fb-clipboard',
+        requestId: data.requestId,
+        text: fbClipboard,
+      });
+    },
+
+    fbGetClipboard: function () {
+      return fbClipboard;
+    },
+
+    fbPresent: function (width, height, fps) {
+      checkCtrlCInterrupt();
+      if (!fbActive || !fbGlCanvas || !fbPresentCanvas || !fbPresentCtx) return;
+      if (fbCtrl && typeof Atomics !== 'undefined' && typeof Atomics.wait === 'function') {
+        const inflight = Atomics.load(fbCtrl, FB_INFLIGHT_FRAMES);
+        if (inflight > 0) {
+          Atomics.wait(fbCtrl, FB_INFLIGHT_FRAMES, inflight, 16);
+          checkCtrlCInterrupt();
+          if (Atomics.load(fbCtrl, FB_INFLIGHT_FRAMES) > 0) {
+            return;
+          }
+        }
+      }
+      const w = (width | 0) > 0 ? (width | 0) : fbWidth;
+      const h = (height | 0) > 0 ? (height | 0) : fbHeight;
+      if (fbPresentCanvas.width !== w || fbPresentCanvas.height !== h) {
+        fbPresentCanvas.width = w;
+        fbPresentCanvas.height = h;
+      }
+      try {
+        // Blit from persistent WebGL2 backbuffer onto staging OffscreenCanvas so
+        // `glCanvas` keeps `preserveDrawingBuffer` & `glReadPixels` semantics intact.
+        fbPresentCtx.drawImage(fbGlCanvas, 0, 0);
+        const bitmap = fbPresentCanvas.transferToImageBitmap();
+        flushOut(false);
+        flushErr(false);
+        if (fbCtrl) {
+          Atomics.store(fbCtrl, FB_INFLIGHT_FRAMES, 1);
+        }
+        self.postMessage(
+          {
+            type: 'fb-frame',
+            requestId: data.requestId,
+            bitmap: bitmap,
+            width: w,
+            height: h,
+            fps: fps | 0,
+          },
+          [bitmap]
+        );
+      } catch (_) {
+        if (fbCtrl) {
+          Atomics.store(fbCtrl, FB_INFLIGHT_FRAMES, 0);
+        }
+      }
+    },
+
+    fbPollInput: function (heap32, heapU8, snapPtr) {
+      checkCtrlCInterrupt();
+      if (!snapPtr) return -1;
+      const base32 = snapPtr >>> 2;
+
+      if (!fbCtrl || !fbKeyDown) {
+        heap32[base32 + 0] = 0; // should_close
+        heap32[base32 + 1] = 1; // focused
+        return 0;
+      }
+
+      heap32[base32 + 0] = Atomics.load(fbCtrl, FB_SHOULD_CLOSE);
+      heap32[base32 + 1] = Atomics.load(fbCtrl, FB_FOCUSED);
+      heap32[base32 + 2] = Atomics.exchange(fbCtrl, FB_RESIZED_FLAG, 0);
+      const sw = Atomics.load(fbCtrl, FB_WIDTH);
+      const sh = Atomics.load(fbCtrl, FB_HEIGHT);
+      if (sw > 0 && sh > 0 && fbGlCanvas && (fbGlCanvas.width !== sw || fbGlCanvas.height !== sh)) {
+        fbGlCanvas.width = sw;
+        fbGlCanvas.height = sh;
+        if (fbPresentCanvas) {
+          fbPresentCanvas.width = sw;
+          fbPresentCanvas.height = sh;
+        }
+      }
+      heap32[base32 + 3] = sw;
+      heap32[base32 + 4] = sh;
+      heap32[base32 + 5] = Atomics.load(fbCtrl, FB_MOUSE_X);
+      heap32[base32 + 6] = Atomics.load(fbCtrl, FB_MOUSE_Y);
+      heap32[base32 + 7] = Atomics.exchange(fbCtrl, FB_MOUSE_DX_Q8, 0);
+      heap32[base32 + 8] = Atomics.exchange(fbCtrl, FB_MOUSE_DY_Q8, 0);
+      heap32[base32 + 9] = Atomics.load(fbCtrl, FB_MOUSE_BUTTONS);
+      heap32[base32 + 10] = Atomics.exchange(fbCtrl, FB_WHEEL_X_Q8, 0);
+      heap32[base32 + 11] = Atomics.exchange(fbCtrl, FB_WHEEL_Y_Q8, 0);
+      heap32[base32 + 12] = Atomics.load(fbCtrl, FB_CURSOR_ON_SCREEN);
+      heap32[base32 + 13] = Atomics.load(fbCtrl, FB_CURSOR_LOCKED);
+
+      // Pop up to 16 pressed keys from keyPressedQueue
+      const kHead = Atomics.load(fbCtrl, FB_KEY_Q_HEAD);
+      let kTail = Atomics.load(fbCtrl, FB_KEY_Q_TAIL);
+      let kCount = 0;
+      while (kTail < kHead && kCount < 16) {
+        heap32[base32 + 15 + kCount] = Atomics.load(fbCtrl, FB_KEY_Q_BASE + (kTail & FB_QUEUE_MASK));
+        kTail++;
+        kCount++;
+      }
+      if (kCount > 0) Atomics.store(fbCtrl, FB_KEY_Q_TAIL, kTail);
+      heap32[base32 + 14] = kCount;
+
+      // Pop up to 16 UTF-32 codepoints from charPressedQueue
+      const cHead = Atomics.load(fbCtrl, FB_CHAR_Q_HEAD);
+      let cTail = Atomics.load(fbCtrl, FB_CHAR_Q_TAIL);
+      let cCount = 0;
+      while (cTail < cHead && cCount < 16) {
+        heap32[base32 + 32 + cCount] = Atomics.load(fbCtrl, FB_CHAR_Q_BASE + (cTail & FB_QUEUE_MASK));
+        cTail++;
+        cCount++;
+      }
+      if (cCount > 0) Atomics.store(fbCtrl, FB_CHAR_Q_TAIL, cTail);
+      heap32[base32 + 31] = cCount;
+
+      // Touch points (up to 8): touch_count at +48, touch_x[8] at +49..56, touch_y[8] at +57..64, touch_id[8] at +65..72
+      const tCount = Math.max(0, Math.min(8, Atomics.load(fbCtrl, FB_TOUCH_COUNT)));
+      heap32[base32 + 48] = tCount;
+      for (let t = 0; t < tCount; t++) {
+        heap32[base32 + 49 + t] = Atomics.load(fbCtrl, FB_TOUCH_BASE + t * 3 + 0);
+        heap32[base32 + 57 + t] = Atomics.load(fbCtrl, FB_TOUCH_BASE + t * 3 + 1);
+        heap32[base32 + 65 + t] = Atomics.load(fbCtrl, FB_TOUCH_BASE + t * 3 + 2);
+      }
+
+      // Copy 512-byte key_down state starting at byte offset 73 * 4 = 292
+      heapU8.set(fbKeyDown, snapPtr + 73 * 4);
+      return 0;
+    },
+
+    audioInit: function (sampleRate, channels) {
+      audioSampleRate = (sampleRate | 0) > 0 ? (sampleRate | 0) : 44100;
+      audioEstEndMs = performance.now();
+      self.postMessage({
+        type: 'fb-audio-init',
+        requestId: data.requestId,
+        sampleRate: audioSampleRate,
+        channels: (channels | 0) > 0 ? (channels | 0) : 2,
+      });
+      return 0;
+    },
+
+    audioClose: function () {
+      audioEstEndMs = 0;
+      self.postMessage({
+        type: 'fb-audio-close',
+        requestId: data.requestId,
+      });
+    },
+
+    audioQueuedFrames: function () {
+      if (fbCtrl) {
+        const reported = Atomics.load(fbCtrl, FB_AUDIO_QUEUED_FRAMES);
+        if (reported > 0) return reported;
+      }
+      const now = performance.now();
+      if (audioEstEndMs <= now) return 0;
+      return Math.round(((audioEstEndMs - now) / 1000) * audioSampleRate);
+    },
+
+    audioPushPcm: function (interleavedF32, frameCount, sampleRate) {
+      const sr = (sampleRate | 0) > 0 ? (sampleRate | 0) : audioSampleRate;
+      const now = performance.now();
+      if (audioEstEndMs < now) audioEstEndMs = now;
+      audioEstEndMs += ((frameCount | 0) / sr) * 1000;
+      const buf = interleavedF32.buffer;
+      self.postMessage(
+        {
+          type: 'fb-audio-pcm',
+          requestId: data.requestId,
+          pcmBuffer: buf,
+          frameCount: frameCount | 0,
+          sampleRate: sr,
+        },
+        [buf]
+      );
+    },
   };
 
   globalThis.__wavelliteHost = hostImpl;
@@ -959,6 +1320,7 @@ self.onmessage = async function (e) {
         exitCode = 1;
       }
     } finally {
+      try { if (fbActive) hostImpl.fbClose(); } catch (_) {}
       activeEnvInterceptor = null;
       globalThis.__wavelliteHost = null;
       try { mod.stackRestore(sp); } catch (_) {}

@@ -32,8 +32,12 @@ WebAssembly.instantiate = async function (source, imports) {
   const res = await origWasmInstantiate(source, imports);
   const inst = res && res.instance ? res.instance : res;
   if (inst && inst.exports && inst.exports.memory instanceof WebAssembly.Memory) {
-    // Only record the large compiler module's memory (>= 64 MB initial), not Binaryen's
-    if (inst.exports.memory.buffer.byteLength >= 64 * 1024 * 1024) {
+    // Only record the compiler module's memory (not Binaryen's)
+    if (
+      inst.exports._wavellite_compiler_wasm_build ||
+      inst.exports.wavellite_compiler_wasm_build ||
+      inst.exports.memory.buffer.byteLength >= 128 * 1024 * 1024
+    ) {
       activeCompilerWasmMemory = inst.exports.memory;
     }
   }
@@ -685,7 +689,7 @@ async function handleWorkerMessage(data) {
         crystal_paths: [projDir, projDir + '/src', projDir + '/lib'],
         flags: Array.isArray(data.flags) ? data.flags : [],
         release: Boolean(data.release),
-        single_module: true,
+        single_module: Boolean(data.release) || Object.keys(files).length <= 8,
         web_link_kit_dir: '/web_link_kit',
       };
 
@@ -729,10 +733,87 @@ async function handleWorkerMessage(data) {
           }
           binaryen.clearPassArguments();
           binaryen.setDebugInfo(!data.release);
-          binaryen.setPassArgument('asyncify-ignore-imports', '1');
-          binaryen.setPassArgument('asyncify-removelist', '__crystal_wasm_fiber_trampoline,GC_*,platform_get_mem');
           const bMod = binaryen.readBinary(outBytes);
-          const passes = ['spill-pointers', 'asyncify'];
+          const candidatePrefixes = [
+            'GC_',
+            '_Z',
+            'adl_',
+            'OPL3_',
+            'ma_',
+            'drwav_',
+            'drmp3_',
+            'drflac_',
+            'stb_vorbis_',
+            'stbi_',
+            'jar_',
+            'qoa',
+            'rl',
+            'Gui',
+          ];
+          const candidateExact = [
+            '__crystal_wasm_fiber_trampoline',
+            'platform_get_mem',
+            '__crystal_once',
+          ];
+          const matchedPatterns = new Set();
+          let needsFpCastEmu = Boolean(data.fpcastEmu);
+          let hasHugeLocalFn = false;
+          const nFns = typeof bMod.getNumFunctions === 'function' ? bMod.getNumFunctions() : 0;
+          const canPerFnPass = typeof bMod.runPassesOnFunction === 'function';
+          try {
+            for (let fi = 0; fi < nFns; fi++) {
+              const fnRef = bMod.getFunctionByIndex(fi);
+              const info = binaryen.getFunctionInfo(fnRef);
+              if (info && info.body && ((info.vars && info.vars.length) || 0) > 4000) {
+                hasHugeLocalFn = true;
+              }
+              const fnName = (info && info.name) || '';
+              if (!fnName) continue;
+              if (!needsFpCastEmu && (fnName.includes('CDoom::Actionf') || fnName.includes('Doocr::'))) {
+                needsFpCastEmu = true;
+              }
+              for (let ei = 0; ei < candidateExact.length; ei++) {
+                if (fnName === candidateExact[ei]) matchedPatterns.add(candidateExact[ei]);
+              }
+              for (let pi = 0; pi < candidatePrefixes.length; pi++) {
+                if (fnName.startsWith(candidatePrefixes[pi])) matchedPatterns.add(candidatePrefixes[pi] + '*');
+              }
+              if (fnName.startsWith('~')) {
+                if (fnName.endsWith(':init')) matchedPatterns.add('~*:init');
+                else if (fnName.endsWith(':const_init')) matchedPatterns.add('~*:const_init');
+                else if (fnName.endsWith(':read')) matchedPatterns.add('~*:read');
+                else if (fnName.endsWith(':const_read')) matchedPatterns.add('~*:const_read');
+              }
+              if (
+                fnName.startsWith('__crystal_raise') ||
+                fnName.includes('wait_writable') ||
+                fnName.includes('print_exception')
+              ) {
+                matchedPatterns.add(fnName);
+              }
+            }
+            if (hasHugeLocalFn && canPerFnPass) {
+              for (let fi = 0; fi < nFns; fi++) {
+                const fnRef = bMod.getFunctionByIndex(fi);
+                const info = binaryen.getFunctionInfo(fnRef);
+                if (info && info.body && ((info.vars && info.vars.length) || 0) <= 4000) {
+                  bMod.runPassesOnFunction(fnRef, ['spill-pointers']);
+                }
+              }
+            }
+          } catch (_) {
+            matchedPatterns.add('__crystal_wasm_fiber_trampoline');
+            matchedPatterns.add('GC_*');
+            matchedPatterns.add('platform_get_mem');
+          }
+          binaryen.setPassArgument('asyncify-ignore-imports', '1');
+          if (matchedPatterns.size > 0) {
+            binaryen.setPassArgument('asyncify-removelist', Array.from(matchedPatterns).join(','));
+          }
+          const passes = [];
+          if (!(hasHugeLocalFn && canPerFnPass)) passes.push('spill-pointers');
+          if (needsFpCastEmu) passes.push('fpcast-emu');
+          passes.push('asyncify');
           if (data.release) {
             passes.push('strip-debug', 'strip-producers');
           }

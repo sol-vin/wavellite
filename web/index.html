@@ -170,6 +170,16 @@
             </div>
           </div>
 
+          <div class="shards-features-row" aria-label="Sandbox Program Features">
+            <span class="shards-quick-label">PROGRAM FEATURES:</span>
+            <div id="shards-feature-toggles" class="shards-feature-toggles">
+              <button type="button" class="feature-switch-chip" data-feature="framebuffer" title="Toggle Raylib WebGL2 Framebuffer tab &amp; sync wavellite.features in shard.yml">[ FRAMEBUFFER ]</button>
+              <button type="button" class="feature-switch-chip active" data-feature="output" title="Toggle Interactive xterm.js Terminal output tab">[ OUTPUT ]</button>
+              <button type="button" class="feature-switch-chip" data-feature="network" title="Toggle Virtual Loopback HTTP / WebSocket / TCP / UDP Network Inspector tab">[ NETWORK ]</button>
+              <button type="button" class="feature-switch-chip" data-feature="input" title="Toggle Pre-seeded STDIN &amp; CLI ARGV tab">[ INPUT / ARGV ]</button>
+            </div>
+          </div>
+
           <div class="shards-quick-row">
             <span class="shards-quick-label">QUICK ADD:</span>
             <div id="shards-quick-chips" class="shards-quick-chips"></div>
@@ -193,11 +203,11 @@
 
       <div id="split-gutter" class="split-gutter" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize editor and sandbox windows"></div>
 
-      <!-- Right Window: Interactive xterm.js Terminal, Network Inspector, Diagnostics, Compiler & Input -->
-      <section id="output-window" class="terminal-window pane output-pane" aria-label="Interactive Terminal and Network Inspector">
+      <!-- Right Window: Framebuffer, Interactive xterm.js Terminal, Network Inspector & Input -->
+      <section id="output-window" class="terminal-window pane output-pane" aria-label="Framebuffer, Interactive Terminal and Network Inspector">
         <div class="window-header">
           <h1 class="window-title">
-            <span class="window-header-icon"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M9.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L146.7 256 9.4 118.6zM224 384l256 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-256 0c-17.7 0-32-14.3-32-32s14.3-32 32-32z"/></svg></span>SANDBOX // WebAssembly Runtime // PTY &amp; Network
+            <span class="window-header-icon"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M9.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L146.7 256 9.4 118.6zM224 384l256 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-256 0c-17.7 0-32-14.3-32-32s14.3-32 32-32z"/></svg></span>SANDBOX // WebAssembly Runtime // Framebuffer, PTY &amp; Network
           </h1>
           <div class="window-controls">
             <button type="button" id="btn-max-output" class="window-btn" title="Toggle Maximize Sandbox Window" aria-label="Toggle Maximize Sandbox Window"><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M0 96C0 60.7 28.7 32 64 32l64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0 0 320 64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0c-35.3 0-64-28.7-64-64L0 96z"/></svg></span><span class="window-btn-icon-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M32 32C14.3 32 0 46.3 0 64l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L32 32zM64 352c0-17.7-14.3-32-32-32S0 334.3 0 352l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 32c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM448 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96z"/></svg></span><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M192 96c0-35.3-28.7-64-64-64L64 32C46.3 32 32 46.3 32 64S46.3 96 64 96l64 0 0 320-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0c35.3 0 64-28.7 64-64l0-320z"/></svg></span></button>
@@ -205,18 +215,20 @@
         </div>
 
         <div class="pane-header">
-          <div class="panel-tabs" role="tablist">
-            <button class="panel-tab active" data-panel="output" role="tab" type="button">[ TERMINAL ]</button>
-            <button class="panel-tab" data-panel="network" role="tab" type="button">
+          <div id="sandbox-panel-tabs" class="panel-tabs" role="tablist">
+            <button class="panel-tab hidden" data-panel="framebuffer" data-feature="framebuffer" role="tab" type="button">
+              [ FRAMEBUFFER ]
+              <span id="fb-fps-badge" class="tab-badge badge-accent hidden">60 FPS</span>
+            </button>
+            <button class="panel-tab active" data-panel="output" data-feature="output" role="tab" type="button">[ TERMINAL ]</button>
+            <button class="panel-tab hidden" data-panel="network" data-feature="network" role="tab" type="button">
               [ NETWORK ]
               <span id="net-badge" class="tab-badge badge-accent hidden">0</span>
             </button>
-            <button class="panel-tab" data-panel="diagnostics" role="tab" type="button">
-              [ DIAGNOSTICS ]
-              <span id="diag-badge" class="tab-badge hidden">0</span>
-            </button>
-            <button class="panel-tab" data-panel="stages" role="tab" type="button">[ COMPILER ]</button>
-            <button class="panel-tab" data-panel="stdin" role="tab" type="button">[ INPUT / ARGV ]</button>
+            <button class="panel-tab hidden" data-panel="stdin" data-feature="input" role="tab" type="button">[ INPUT / ARGV ]</button>
+          </div>
+          <div class="pane-tools">
+            <button id="btn-sandbox-features-shortcut" class="export-btn mini-btn" type="button" title="Flip Sandbox program features (Framebuffer, Output, Network, Input) in Shards Manager">[ FEATURES ]</button>
           </div>
         </div>
 
@@ -228,6 +240,41 @@
           </div>
           <div class="progress-track">
             <div id="progress-bar-fill" class="progress-bar-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Tab 0: Raylib WebGL2 Framebuffer Mini-Window -->
+        <div id="panel-framebuffer" class="panel-body panel-framebuffer-body hidden">
+          <div class="terminal-toolbar fb-toolbar">
+            <div class="fb-toolbar-left">
+              <span id="fb-res-pill" class="pty-mode-pill" title="Active Raylib framebuffer resolution and frame rate">[ 640×360 • Idle ]</span>
+              <span id="fb-focus-pill" class="pty-mode-pill" title="Click canvas to capture keyboard and mouse input">[ Click Canvas for Input ]</span>
+            </div>
+            <div class="pane-tools">
+              <button id="btn-fb-scale" class="export-btn mini-btn active" type="button" title="Toggle aspect-fit scaling vs 1:1 native pixel dimensions">[ FIT ]</button>
+              <button id="btn-fb-pixelated" class="export-btn mini-btn" type="button" title="Toggle crisp nearest-neighbor pixel rendering">[ PIXELATED ]</button>
+              <button id="btn-fb-audio" class="export-btn mini-btn active" type="button" title="Toggle Raylib WebAudio stereo PCM output">[ AUDIO: ON ]</button>
+              <button id="btn-fb-screenshot" class="export-btn mini-btn" type="button" title="Download PNG screenshot of current framebuffer">[ PNG ]</button>
+              <button id="btn-fb-fullscreen" class="export-btn mini-btn" type="button" title="Enter fullscreen framebuffer mode">[ FULLSCREEN ]</button>
+            </div>
+          </div>
+
+          <div id="fb-stage" class="fb-stage">
+            <div id="fb-window-card" class="fb-window-card">
+              <div class="fb-window-titlebar">
+                <span id="fb-window-title" class="fb-window-title">RAYLIB // Wavellite Framebuffer</span>
+                <span id="fb-window-status" class="fb-window-status">STANDBY</span>
+              </div>
+              <div id="fb-canvas-wrap" class="fb-canvas-wrap">
+                <canvas id="framebuffer-canvas" class="framebuffer-canvas" width="640" height="360" tabindex="0" aria-label="Raylib WebAssembly Framebuffer"></canvas>
+                <div id="fb-empty-overlay" class="fb-empty-overlay">
+                  <div class="fb-empty-box">
+                    <strong>[ FRAMEBUFFER READY ]</strong>
+                    <p>Press <code>[ RUN ]</code> on any Crystal program using <code>require "raylib-cr"</code> and <code>Raylib.init_window</code> to render 2D/3D WebGL2 graphics and stream WebAudio here.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -312,22 +359,7 @@
           </div>
         </div>
 
-        <!-- Tab 3: Structured Compiler Diagnostics -->
-        <div id="panel-diagnostics" class="panel-body hidden">
-          <div id="diagnostics-list" class="diagnostics-list">
-            <div class="empty-state">No compiler errors or warnings.</div>
-          </div>
-        </div>
-
-        <!-- Tab 4: 14-Stage Compiler Telemetry -->
-        <div id="panel-stages" class="panel-body hidden">
-          <div id="stages-summary" class="stages-summary">
-            In-browser toolchain idle. Runs <code>Crystal::Compiler</code> + LLVM 24 + <code>lld::wasm::link</code> + Binaryen Asyncify with zero server calls.
-          </div>
-          <div id="stages-list" class="stages-list"></div>
-        </div>
-
-        <!-- Tab 5: Pre-seeded STDIN & CLI ARGV -->
+        <!-- Pre-seeded STDIN & CLI ARGV -->
         <div id="panel-stdin" class="panel-body hidden">
           <div class="stdin-wrapper">
             <label for="argv-input" class="stdin-label">[ COMMAND-LINE ARGUMENTS (<code>ARGV</code>) ]:</label>
@@ -337,12 +369,97 @@
           </div>
         </div>
 
+        <!-- Fallback Empty State when all Sandbox Feature Switches are toggled off -->
+        <div id="panel-none-enabled" class="panel-body hidden">
+          <div class="empty-state">
+            All Sandbox panels are hidden. Enable <code>[ FRAMEBUFFER ]</code>, <code>[ OUTPUT ]</code>, <code>[ NETWORK ]</code>, or <code>[ INPUT / ARGV ]</code> in <code>[ SHARDS ]</code>.
+          </div>
+        </div>
+
         <footer class="pane-footer output-footer">
           <span id="run-exit-badge" class="exit-badge exit-idle">Idle</span>
           <span id="run-metrics-label">Zero external calls • 100% WebAssembly</span>
         </footer>
       </section>
     </main>
+
+    <!-- Hidden Right-Edge Pop-Out Compiler Log, Diagnostics & Stats Sidebar -->
+    <button
+      id="stats-sidebar-tab"
+      class="stats-sidebar-tab"
+      type="button"
+      aria-expanded="false"
+      aria-controls="stats-sidebar"
+      title="Toggle Compiler Log, Diagnostics &amp; Build Stats Sidebar"
+    >
+      <span id="stats-tab-dot" class="status-dot"></span>
+      <span id="diag-badge" class="tab-badge hidden">0</span>
+      <span class="stats-sidebar-tab-text">[ STATS // COMPILER ]</span>
+    </button>
+
+    <div id="stats-sidebar-backdrop" class="stats-sidebar-backdrop hidden" aria-hidden="true"></div>
+
+    <aside id="stats-sidebar" class="terminal-window stats-sidebar" aria-label="Compiler Telemetry, Build Stats and Diagnostics" aria-hidden="true">
+      <div class="window-header">
+        <h2 class="window-title">
+          <span class="window-header-icon"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M64 64c0-17.7-14.3-32-32-32S0 46.3 0 64L0 400c0 44.2 35.8 80 80 80l400 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L80 416c-8.8 0-16-7.2-16-16L64 64zm406.6 86.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L320 210.7 262.6 153.4c-12.5-12.5-32.8-12.5-45.3 0l-96 96c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L240 221.3l57.4 57.4c12.5 12.5 32.8 12.5 45.3 0l128-128z"/></svg></span>STATS // Compiler Log, Telemetry &amp; Diagnostics
+        </h2>
+        <div class="window-controls">
+          <button type="button" id="stats-sidebar-close" class="window-btn window-btn-close" title="Close Stats Sidebar" aria-label="Close Stats Sidebar"><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M0 96C0 60.7 28.7 32 64 32l64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0 0 320 64 0c17.7 0 32 14.3 32 32s-14.3 32-32 32l-64 0c-35.3 0-64-28.7-64-64L0 96z"/></svg></span><span class="window-btn-icon-wrap"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M55.1 73.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L147.2 256 9.9 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192.5 301.3 329.9 438.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.8 256 375.1 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192.5 210.7 55.1 73.4z"/></svg></span><span class="window-btn-bracket"><svg class="project-icon-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 512"><!--! Font Awesome Pro 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license (Commercial License) Copyright 2025 Fonticons, Inc. --><path fill="currentColor" d="M192 96c0-35.3-28.7-64-64-64L64 32C46.3 32 32 46.3 32 64S46.3 96 64 96l64 0 0 320-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0c35.3 0 64-28.7 64-64l0-320z"/></svg></span></button>
+        </div>
+      </div>
+
+      <div class="stats-sidebar-body">
+        <!-- Section 1: Build, Memory & Runtime Stats -->
+        <section class="stats-section" aria-label="Build and WASM Memory Metrics">
+          <div class="stats-section-header">[ BUILD &amp; WEBASSEMBLY METRICS ]</div>
+          <div id="stats-metrics-grid" class="stats-metrics-grid">
+            <div class="stat-metric-card">
+              <span class="stat-metric-label">COMPILE TIME</span>
+              <strong id="stat-compile-ms" class="stat-metric-value">—</strong>
+            </div>
+            <div class="stat-metric-card">
+              <span class="stat-metric-label">PEAK WASM HEAP</span>
+              <strong id="stat-peak-heap" class="stat-metric-value">0.0 MB</strong>
+            </div>
+            <div class="stat-metric-card">
+              <span class="stat-metric-label">SIDE MODULE SIZE</span>
+              <strong id="stat-wasm-kb" class="stat-metric-value">—</strong>
+            </div>
+            <div class="stat-metric-card">
+              <span class="stat-metric-label">SYNCED SHARDS</span>
+              <strong id="stat-shards-count" class="stat-metric-value">0</strong>
+            </div>
+            <div class="stat-metric-card">
+              <span class="stat-metric-label">LAST EXECUTION</span>
+              <strong id="stat-last-run" class="stat-metric-value">Idle</strong>
+            </div>
+            <div class="stat-metric-card">
+              <span class="stat-metric-label">FRAMEBUFFER</span>
+              <strong id="stat-fb-info" class="stat-metric-value">Inactive</strong>
+            </div>
+          </div>
+        </section>
+
+        <!-- Section 2: Structured Compiler Diagnostics -->
+        <section id="panel-diagnostics" class="stats-section" aria-label="Compiler Diagnostics">
+          <div class="stats-section-header">[ COMPILER DIAGNOSTICS ]</div>
+          <div id="diagnostics-list" class="diagnostics-list">
+            <div class="empty-state">No compiler errors or warnings.</div>
+          </div>
+        </section>
+
+        <!-- Section 3: 14-Stage Compiler Telemetry & Log -->
+        <section id="panel-stages" class="stats-section" aria-label="14-Stage Compiler Telemetry and Build Log">
+          <div class="stats-section-header">[ 14-STAGE PIPELINE TELEMETRY &amp; COMPILER LOG ]</div>
+          <div id="stages-summary" class="stages-summary">
+            In-browser toolchain idle. Runs <code>Crystal::Compiler</code> + LLVM 24 + <code>lld::wasm::link</code> + Binaryen Asyncify with zero server calls.
+          </div>
+          <div id="stages-list" class="stages-list"></div>
+          <pre id="compiler-log-output" class="compiler-log-output">[Wavellite] Toolchain ready for client-side WebAssembly builds.</pre>
+        </section>
+      </div>
+    </aside>
 
     <!-- Canonical SOL.VIN ASCII Footer -->
     <footer class="terminal-footer">

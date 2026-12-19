@@ -100,7 +100,11 @@ async function launchCdpBrowser(browserBin, userDataDir) {
     [
       '--headless=new',
       '--no-sandbox',
-      '--disable-gpu',
+      '--enable-webgl',
+      '--ignore-gpu-blocklist',
+      '--use-gl=angle',
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
       '--disable-dev-shm-usage',
       '--no-first-run',
       '--no-default-browser-check',
@@ -157,10 +161,21 @@ async function launchCdpBrowser(browserBin, userDataDir) {
     }
   });
 
-  function send(method, params = {}) {
+  function send(method, params = {}, callTimeoutMs = 25000) {
     const id = ++seq;
     ws.send(JSON.stringify({ id, method, params }));
-    return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          reject(new Error(`CDP ${method} timed out after ${callTimeoutMs}ms`));
+        }
+      }, callTimeoutMs);
+      pending.set(id, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
+    });
   }
 
   async function evaluate(expression) {
@@ -175,20 +190,28 @@ async function launchCdpBrowser(browserBin, userDataDir) {
     return res.result ? res.result.value : undefined;
   }
 
+  async function evaluateWithTimeout(expression, perCallMs = 15000) {
+    return await Promise.race([
+      evaluate(expression),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('CDP Runtime.evaluate timed out after ' + perCallMs + 'ms')), perCallMs)),
+    ]);
+  }
+
   async function waitFor(predicateExpr, timeoutMs = 120000) {
     const start = Date.now();
+    let lastEvalErr = null;
     while (Date.now() - start < timeoutMs) {
       try {
-        const val = await evaluate(predicateExpr);
+        const val = await evaluateWithTimeout(predicateExpr, 12000);
         if (val) return val;
-      } catch (_) {
-        // Ignore transient execution-context resets during coi-serviceworker reload
+      } catch (err) {
+        lastEvalErr = err && err.message ? err.message : String(err);
       }
       await new Promise((r) => setTimeout(r, 120));
     }
     let debugState = null;
     try {
-      debugState = await evaluate(`({
+      debugState = await evaluateWithTimeout(`({
         coi: window.crossOriginIsolated,
         status: document.getElementById('status-text')?.textContent,
         statusClass: document.getElementById('status-pill')?.className,
@@ -202,10 +225,12 @@ async function launchCdpBrowser(browserBin, userDataDir) {
         portHistory: Array.from(window.__wavelliteApp?.getState()?.runPortHistory?.keys() || []),
         shards: window.__wavelliteApp?.getState()?.installedShards,
         diags: window.__wavelliteApp?.getState()?.diagnostics,
+        fb: window.__wavelliteApp?.getFramebufferStats?.(),
+        features: window.__wavelliteApp?.getProgramFeatures?.(),
         term: window.__wavelliteApp?.getTerminalText(),
-      })`);
+      })`, 8000);
     } catch (_) {}
-    throw new Error(`Timed out waiting for (${predicateExpr}). Current UI state: ${JSON.stringify(debugState)}`);
+    throw new Error(`Timed out waiting for (${predicateExpr}) [lastEvalErr=${lastEvalErr}]. Current UI state: ${JSON.stringify(debugState)}`);
   }
 
   await send('Page.enable');
@@ -286,10 +311,10 @@ const EXPECTED_OUTPUT_SNIPPETS = {
 };
 
 async function main() {
-  console.log('=== Wavellite Real-Browser Static Site E2E Spec (CDP 80-Example + Macros & DSLs Explorer Verification) ===');
+  console.log('=== Wavellite Real-Browser Static Site E2E Spec (CDP 86-Example + Raylib WebGL2 Framebuffer + DOO-CR Verification) ===');
   assert.equal(EXAMPLE_TIERS.length, 4, 'Expected 4 example tiers');
-  assert.equal(EXAMPLE_CATEGORIES.length, 15, 'Expected 15 example categories');
-  assert.equal(EXAMPLES.length, 80, `Expected 80 examples in catalog, got ${EXAMPLES.length}`);
+  assert.equal(EXAMPLE_CATEGORIES.length, 16, 'Expected 16 example categories');
+  assert.equal(EXAMPLES.length, 86, `Expected 86 examples in catalog, got ${EXAMPLES.length}`);
 
   const browserBin = findBrowserExecutable();
   console.log(`Using headless browser (CDP): ${browserBin}`);
@@ -313,6 +338,10 @@ async function main() {
     );
     const bootReady = await cdp.evaluate(`window.__wavelliteApp.getState().compilerReady`);
     assert.equal(bootReady, true, 'Compiler failed to boot: ' + (await cdp.evaluate(`window.__wavelliteApp.getTerminalText()`)));
+    const ciGhToken = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
+    if (ciGhToken) {
+      await cdp.evaluate(`localStorage.setItem('wavellite_github_token', ${JSON.stringify(ciGhToken)})`);
+    }
     const bootUi = await cdp.evaluate(`({
       coi: window.crossOriginIsolated,
       sab: typeof SharedArrayBuffer === 'function',
@@ -330,13 +359,13 @@ async function main() {
     assert.equal(bootUi.runHidden, false, 'Expected [ RUN ] visible at idle');
     assert.equal(bootUi.stopHidden, true, 'Expected [ STOP ] hidden at idle');
     assert.equal(bootUi.stripHidden, true, 'Expected #terminal-ports-strip hidden when no ports open');
-    assert.equal(bootUi.examplesBtn, '[ EXAMPLES (80) ]');
+    assert.equal(bootUi.examplesBtn, '[ EXAMPLES (86) ]');
     console.log(`      Cross-Origin Isolated (${bootUi.coi}), Compiler ready (${bootUi.status}), Catalog=${bootUi.examplesBtn}.`);
 
     // -------------------------------------------------------------------------
-    // 2. SOL.VIN PaletteEngine & Two-Pane Tiered Examples Explorer (4 tracks, 15 categories, 80 examples + #tag system)
+    // 2. SOL.VIN PaletteEngine & Two-Pane Tiered Examples Explorer (4 tracks, 16 categories, 86 examples + #tag system)
     // -------------------------------------------------------------------------
-    console.log('[2/9] Testing SOL.VIN PaletteEngine & Two-Pane Examples Explorer (4 tracks, 15 categories, 80 cards, #tags)...');
+    console.log('[2/10] Testing SOL.VIN PaletteEngine & Two-Pane Examples Explorer (4 tracks, 16 categories, 86 cards, #tags)...');
     const palInit = await cdp.evaluate(`({
       count: window.PaletteEngine?.palettes?.length || 0,
       id: document.documentElement.getAttribute('data-palette'),
@@ -361,7 +390,7 @@ async function main() {
 
     await cdp.evaluate(`document.getElementById('btn-examples-modal').click()`);
     await cdp.waitFor(
-      `!document.getElementById('examples-modal-overlay').classList.contains('hidden') && document.querySelectorAll('#examples-catalog-grid .example-card').length === 80`,
+      `!document.getElementById('examples-modal-overlay').classList.contains('hidden') && document.querySelectorAll('#examples-catalog-grid .example-card').length === 86`,
       10000
     );
     const modalStats = await cdp.evaluate(`({
@@ -373,14 +402,14 @@ async function main() {
       cards: document.querySelectorAll('#examples-catalog-grid .example-card').length,
     })`);
     assert.equal(modalStats.tierTabs, 5, 'Expected [ ALL TRACKS ] + 4 progressive tier tabs');
-    assert.equal(modalStats.traitBtns, 3, 'Expected 3 trait filter toggles (MULTI-FILE, INTERACTIVE, SHARD.YML)');
-    assert.equal(modalStats.catBtns, 16, 'Expected [ ALL CATEGORIES ] + 15 category buttons in sidebar');
-    assert.equal(modalStats.sections, 15, 'Expected 15 grouped category section headers in main pane');
+    assert.equal(modalStats.traitBtns, 4, 'Expected 4 trait filter toggles (FRAMEBUFFER, MULTI-FILE, INTERACTIVE, SHARD.YML)');
+    assert.equal(modalStats.catBtns, 17, 'Expected [ ALL CATEGORIES ] + 16 category buttons in sidebar');
+    assert.equal(modalStats.sections, 16, 'Expected 16 grouped category section headers in main pane');
     assert.ok(modalStats.tagChips >= 10, `Expected >= 10 interactive #tag chips, got ${modalStats.tagChips}`);
-    assert.equal(modalStats.cards, 80, 'Expected 80 example cards in modal');
+    assert.equal(modalStats.cards, 86, 'Expected 86 example cards in modal');
     await cdp.screenshot('wavellite_examples_catalog.png');
 
-    // Verify progressive Tier tabs cleanly isolate Basic (16), Advanced (25), Macros & DSLs (24), and Whole Programs (15)
+    // Verify progressive Tier tabs cleanly isolate Basic (16), Advanced (25), Macros & DSLs (24), and Whole Programs (21)
     await cdp.evaluate(`document.querySelector('#examples-tier-bar [data-tier="basic"]').click()`);
     const basicCount = await cdp.evaluate(`document.querySelectorAll('#examples-catalog-grid .example-card').length`);
     assert.equal(basicCount, 16, 'Expected 16 cards in 01 // Basic & Fundamentals track');
@@ -396,8 +425,18 @@ async function main() {
 
     await cdp.evaluate(`document.querySelector('#examples-tier-bar [data-tier="programs"]').click()`);
     const progCount = await cdp.evaluate(`document.querySelectorAll('#examples-catalog-grid .example-card').length`);
-    assert.equal(progCount, 15, 'Expected 15 cards in 04 // Whole Programs & Apps track');
+    assert.equal(progCount, 21, 'Expected 21 cards in 04 // Whole Programs & Apps track');
     await cdp.screenshot('wavellite_examples_programs.png');
+
+    // Verify [ FRAMEBUFFER ] trait filter isolates the 6 Raylib / DOOM framebuffer workspaces
+    await cdp.evaluate(`document.querySelector('#examples-tier-bar [data-tier="all"]').click()`);
+    await cdp.evaluate(`document.querySelector('#examples-trait-bar .example-trait-btn[data-trait="framebuffer"]').click()`);
+    const fbTraitIds = await cdp.evaluate(
+      `Array.from(document.querySelectorAll('#examples-catalog-grid .example-card')).map((c) => c.dataset.exampleId)`
+    );
+    assert.equal(fbTraitIds.length, 6, `Expected 6 cards under [ FRAMEBUFFER ] trait filter, got ${fbTraitIds}`);
+    assert.ok(fbTraitIds.includes('raylib_drawing_zoo') && fbTraitIds.includes('doom_doo_cr'));
+    await cdp.evaluate(`document.querySelector('#examples-trait-bar .example-trait-btn[data-trait="framebuffer"]').click()`);
 
     // Test interactive #lapis tag filtering + [ MULTI-FILE ] trait toggle + 1-click card [ RUN ]!
     await cdp.evaluate(`document.querySelector('#examples-tier-bar [data-tier="all"]').click()`);
@@ -527,7 +566,8 @@ async function main() {
     // -------------------------------------------------------------------------
     // 4. Interactive Example #58: `opal_tui` (`sol-vin/opal` + Raw PTY Status)
     // -------------------------------------------------------------------------
-    console.log('[4/9] Testing interactive example #58: opal_tui (sol-vin/opal shard + Raw PTY TUI)...');
+    if (!onlyFilter || onlyFilter.has('opal_tui')) {
+    console.log('[4/10] Testing interactive example #58: opal_tui (sol-vin/opal shard + Raw PTY TUI)...');
     await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'opal_tui'; sel.dispatchEvent(new Event('change')); })()`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
 
@@ -567,12 +607,14 @@ async function main() {
     assert.equal(afterOpal.runHidden, false);
     assert.equal(afterOpal.stopHidden, true);
     assert.match(afterOpal.term, /Exited Opal TUI cleanly! Final selection: Lapis Lazuli \(Energy 70%\)/);
-    console.log('      ✓ (78/80) [prog_tui] opal_tui verified (Raw PTY status, resize, keyboard, clean Exit 0).');
+    console.log('      ✓ (78/86) [prog_tui] opal_tui verified (Raw PTY status, resize, keyboard, clean Exit 0).');
+    }
 
     // -------------------------------------------------------------------------
     // 5. Interactive Example #59: `http_ws_server` (Port Strip + HTTP + WS + Stop)
     // -------------------------------------------------------------------------
-    console.log('[5/9] Testing interactive example #59: http_ws_server (Virtual Port GUI + HTTP + WebSocket)...');
+    if (!onlyFilter || onlyFilter.has('http_ws_server')) {
+    console.log('[5/10] Testing interactive example #59: http_ws_server (Virtual Port GUI + HTTP + WebSocket)...');
     await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'http_ws_server'; sel.dispatchEvent(new Event('change')); })()`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
     await cdp.waitFor(`document.getElementById('net-badge').textContent === '1'`, 90000);
@@ -634,12 +676,14 @@ async function main() {
     assert.equal(afterHttpStop.netBadgeHidden, true);
     assert.equal(afterHttpStop.stripHidden, true);
     assert.match(afterHttpStop.netPortsText, /TCP 127\.0\.0\.1:8080 \(CLOSED\)/);
-    console.log('      ✓ (79/80) [prog_servers] http_ws_server verified (Port Strip, HTTP 200, WS echo, Stop).');
+    console.log('      ✓ (79/86) [prog_servers] http_ws_server verified (Port Strip, HTTP 200, WS echo, Stop).');
+    }
 
     // -------------------------------------------------------------------------
     // 6. Interactive Example #60: `dual_tcp_udp_interactive` (:9090 + :9091 + Switch While Running!)
     // -------------------------------------------------------------------------
-    console.log('[6/9] Testing interactive example #60: dual_tcp_udp_interactive (:9090 TCP + :9091 UDP + live example switch)...');
+    if (!onlyFilter || onlyFilter.has('dual_tcp_udp_interactive')) {
+    console.log('[6/10] Testing interactive example #60: dual_tcp_udp_interactive (:9090 TCP + :9091 UDP + live example switch)...');
     await cdp.evaluate(`window.__wavelliteApp.switchPanel('output')`);
     await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'dual_tcp_udp_interactive'; sel.dispatchEvent(new Event('change')); })()`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
@@ -711,12 +755,14 @@ async function main() {
     assert.equal(afterSwitchWhileRunning.stopHidden, true, 'Switching example while running must hide [ STOP ]');
     assert.equal(afterSwitchWhileRunning.netBadgeHidden, true, 'Switching example while running must clear #net-badge');
     assert.equal(afterSwitchWhileRunning.stripHidden, true, 'Switching example while running must hide #terminal-ports-strip');
-    console.log('      ✓ (80/80) [prog_servers] dual_tcp_udp_interactive verified (:9090 TCP, :9091 UDP, clean reset on example switch).');
+    console.log('      ✓ (80/86) [prog_servers] dual_tcp_udp_interactive verified (:9090 TCP, :9091 UDP, clean reset on example switch).');
+    }
 
     // -------------------------------------------------------------------------
     // 7. Interactive Cooked STDIN (`Waiting for STDIN…`) & Mid-Compile Stop -> Immediate Run
     // -------------------------------------------------------------------------
-    console.log('[7/9] Testing live cooked STDIN (Waiting for STDIN…) & mid-compile [ STOP ] -> immediate [ RUN ]...');
+    console.log('[7/10] Testing live cooked STDIN (Waiting for STDIN…) & mid-compile [ STOP ] -> immediate [ RUN ]...');
+    await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'stdin_stats'; sel.dispatchEvent(new Event('change')); })()`);
     await cdp.evaluate(`(() => {
       window.__wavelliteApp.switchPanel('output');
       const ta = document.getElementById('stdin-textarea');
@@ -761,34 +807,193 @@ async function main() {
     console.log('      Live cooked STDIN & mid-compile [ STOP ] -> immediate [ RUN ] verified.');
 
     // -------------------------------------------------------------------------
-    // 8. In-WASM Formatter, Diagnostics Squiggles & Infinite-Loop [ STOP ]
+    // 8. In-WASM Formatter, Right-Edge Pop-Out Stats & Compiler Sidebar & Infinite-Loop [ STOP ]
     // -------------------------------------------------------------------------
-    console.log('[8/9] Testing in-WASM Crystal.format, CodeMirror diagnostics, and infinite-loop [ STOP ]...');
+    console.log('[8/10] Testing in-WASM Crystal.format, Right-Edge Pop-Out Stats & Compiler Sidebar, and infinite-loop [ STOP ]...');
     await cdp.evaluate(`window.__wavelliteApp.selectTab('main.cr')`);
     await cdp.evaluate(`window.__wavelliteApp.setCode("def add(a,b)\\na+b\\nend\\nputs add(2,3)")`);
     await cdp.evaluate(`document.getElementById('btn-format').click()`);
     await cdp.waitFor(`window.__wavelliteApp.getCode().includes("def add(a, b)\\n  a + b\\nend")`, 15000);
+
+    // Verify non-output panels (Diagnostics & Compiler Stages) are NOT tabs inside #sandbox-panel-tabs
+    const outputTabPanels = await cdp.evaluate(
+      `Array.from(document.querySelectorAll('#sandbox-panel-tabs .panel-tab')).map((b) => b.dataset.panel)`
+    );
+    assert.ok(!outputTabPanels.includes('diagnostics') && !outputTabPanels.includes('stages'), `Expected diagnostics/stages moved out of #output-window tabs, got ${outputTabPanels}`);
 
     await cdp.evaluate(`window.__wavelliteApp.setCode("def broken(x : Int32) : String\\n  x + 1\\nend\\nbroken(5)\\n")`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
     await cdp.waitFor(`document.getElementById('status-text').textContent === 'Compile Error'`, 30000);
     const diagCount = await cdp.evaluate(`document.getElementById('diag-badge').textContent`);
     assert.equal(diagCount, '1');
-    await cdp.evaluate(`document.querySelector('[data-panel="diagnostics"]').click()`);
+
+    // Click the fixed right-edge #stats-sidebar-tab handle to slide open #stats-sidebar
+    assert.equal(await cdp.evaluate(`window.__wavelliteApp.isStatsSidebarOpen()`), false);
+    await cdp.evaluate(`document.getElementById('stats-sidebar-tab').click()`);
+    await cdp.waitFor(`window.__wavelliteApp.isStatsSidebarOpen() === true`, 5000);
+    const sidebarInfo = await cdp.evaluate(`({
+      diagCards: document.querySelectorAll('#diagnostics-list .diag-card').length,
+      stageRows: document.querySelectorAll('#stages-list .stage-row').length,
+      compileMs: document.getElementById('stat-compile-ms')?.textContent?.trim(),
+      peakHeap: document.getElementById('stat-peak-heap')?.textContent?.trim(),
+      wasmKb: document.getElementById('stat-wasm-kb')?.textContent?.trim(),
+      compilerLog: document.getElementById('compiler-log-output')?.textContent?.trim(),
+    })`);
+    assert.ok(sidebarInfo.diagCards >= 1, 'Expected diagnostic card inside #stats-sidebar');
+    assert.ok(sidebarInfo.stageRows >= 1, 'Expected 14-stage compiler rows inside #stats-sidebar');
+    assert.ok(sidebarInfo.compileMs && sidebarInfo.compileMs !== '—', `Expected populated #stat-compile-ms, got ${sidebarInfo.compileMs}`);
+    assert.ok(sidebarInfo.peakHeap && sidebarInfo.peakHeap.endsWith('MB'), `Expected populated #stat-peak-heap, got ${sidebarInfo.peakHeap}`);
+    assert.ok(sidebarInfo.wasmKb && sidebarInfo.wasmKb.endsWith('KB'), `Expected populated #stat-wasm-kb, got ${sidebarInfo.wasmKb}`);
+    assert.ok(sidebarInfo.compilerLog && sidebarInfo.compilerLog.length > 0, 'Expected live compiler log inside #stats-sidebar');
+    await cdp.evaluate(`document.querySelector('#diagnostics-list .diag-loc-btn')?.click()`);
     await new Promise((r) => setTimeout(r, 150));
-    await cdp.screenshot('wavellite_diagnostics.png');
+    await cdp.screenshot('wavellite_stats_sidebar.png');
+    await cdp.evaluate(`window.__wavelliteApp.toggleStatsSidebar(false)`);
+    assert.equal(await cdp.evaluate(`window.__wavelliteApp.isStatsSidebarOpen()`), false);
 
     await cdp.evaluate(`window.__wavelliteApp.setCode("puts \\"looping\\"\\nSTDOUT.flush\\nwhile true\\nend")`);
     await cdp.evaluate(`document.getElementById('btn-run').click()`);
     await cdp.waitFor(`window.__wavelliteApp.getRawOutput().includes('looping')`, 60000);
     await cdp.evaluate(`document.getElementById('btn-stop').click()`);
     await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Terminated'`, 10000);
-    console.log('      Formatter, diagnostics, and infinite-loop termination OK.');
+    console.log('      Formatter, Right-Edge Pop-Out Stats & Compiler Sidebar, and infinite-loop termination OK.');
 
     // -------------------------------------------------------------------------
-    // 9. `#v1=` URL Hash Sharing & Warm CacheStorage Reload + Zero Uncaught JS Errors
+    // 9. Shards Program Feature Switches + Raylib WebGL2 Framebuffer Examples + Playable DOO-CR!
     // -------------------------------------------------------------------------
-    console.log('[9/9] Testing #v1= compressed URL sharing & warm CacheStorage reload...');
+    console.log('[9/10] Testing Shards [ PROGRAM FEATURES ] switches, Raylib 6.0 WebGL2 Framebuffer examples, and unforked D-Shwagginz/doo-cr...');
+    await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'raylib_drawing_zoo'; sel.dispatchEvent(new Event('change')); })()`);
+
+    // Verify shard.yml wavellite.features hides Network and Input tabs and activates Framebuffer tab!
+    const zooFeaturesInit = await cdp.evaluate(`({
+      features: window.__wavelliteApp.getProgramFeatures(),
+      fbTabHidden: document.querySelector('#sandbox-panel-tabs [data-feature="framebuffer"]').classList.contains('hidden'),
+      outTabHidden: document.querySelector('#sandbox-panel-tabs [data-feature="output"]').classList.contains('hidden'),
+      netTabHidden: document.querySelector('#sandbox-panel-tabs [data-feature="network"]').classList.contains('hidden'),
+      inTabHidden: document.querySelector('#sandbox-panel-tabs [data-feature="input"]').classList.contains('hidden'),
+      fbPanelVisible: !document.getElementById('panel-framebuffer').classList.contains('hidden'),
+    })`);
+    assert.deepEqual(zooFeaturesInit.features, { framebuffer: true, output: true, network: false, input: false });
+    assert.equal(zooFeaturesInit.fbTabHidden, false);
+    assert.equal(zooFeaturesInit.outTabHidden, false);
+    assert.equal(zooFeaturesInit.netTabHidden, true, 'Expected [ NETWORK ] tab hidden when features.network=false');
+    assert.equal(zooFeaturesInit.inTabHidden, true, 'Expected [ INPUT / ARGV ] tab hidden when features.input=false');
+    assert.equal(zooFeaturesInit.fbPanelVisible, true, 'Expected [ FRAMEBUFFER ] panel active automatically');
+
+    // Open Shards Manager drawer, flip [ NETWORK ] ON -> verify two-way sync into shard.yml, then flip back OFF
+    await cdp.evaluate(`document.getElementById('btn-shards').click()`);
+    await cdp.evaluate(`window.__wavelliteApp.setProgramFeature('network', true)`);
+    const afterNetFlipOn = await cdp.evaluate(`({
+      netTabHidden: document.querySelector('#sandbox-panel-tabs [data-feature="network"]').classList.contains('hidden'),
+      shardYml: window.__wavelliteApp.getState().files['shard.yml'],
+    })`);
+    assert.equal(afterNetFlipOn.netTabHidden, false, 'Flipping network feature ON must reveal [ NETWORK ] tab');
+    assert.match(afterNetFlipOn.shardYml, /network:\s*true/, 'Flipping feature switch must two-way sync shard.yml');
+    await cdp.screenshot('wavellite_shards_features.png');
+    await cdp.evaluate(`window.__wavelliteApp.setProgramFeature('network', false)`);
+    await cdp.evaluate(`document.getElementById('btn-close-shards').click()`);
+
+    async function probeCanvasNonBlack() {
+      return await cdp.evaluate(`(() => {
+        const cv = document.getElementById('framebuffer-canvas');
+        if (!cv || cv.width <= 0 || cv.height <= 0) return { ok: false, nonBlack: 0, width: 0, height: 0 };
+        const ctx = cv.getContext('2d');
+        const img = ctx.getImageData(0, 0, cv.width, cv.height).data;
+        let nonBlack = 0;
+        let distinctSum = 0;
+        for (let i = 0; i < img.length; i += 64) {
+          const r = img[i], g = img[i + 1], b = img[i + 2];
+          if (r > 18 || g > 24 || b > 30) {
+            nonBlack++;
+            distinctSum += (r + g + b);
+          }
+        }
+        return { ok: nonBlack > 25, nonBlack, distinctSum, width: cv.width, height: cv.height };
+      })()`);
+    }
+
+    const fbExamplesToVerify = [
+      { id: 'raylib_drawing_zoo', keys: ['Digit2', 'Digit3', 'Digit5', 'Digit1'], shot: 'wavellite_raylib_zoo.png' },
+      { id: 'raylib_camera_particles', keys: ['KeyD', 'KeyW'], shot: null },
+      { id: 'raylib_3d_orbital_scene', keys: ['ArrowRight'], shot: 'wavellite_raylib_3d.png' },
+      { id: 'raylib_raygui_workbench', keys: ['Digit1'], shot: 'wavellite_raygui_workbench.png' },
+      { id: 'raylib_shader_canvas', keys: ['Digit2'], shot: 'wavellite_raylib_shader.png' },
+    ];
+
+    for (const item of fbExamplesToVerify) {
+      if (!onlyFilter || onlyFilter.has(item.id)) {
+        console.log(`      -> Compiling & launching ${item.id}...`);
+        await cdp.evaluate(
+          `(() => { const sel = document.getElementById('sel-examples'); sel.value = ${JSON.stringify(item.id)}; sel.dispatchEvent(new Event('change')); })()`
+        );
+        await cdp.evaluate(`document.getElementById('btn-run').click()`);
+        await cdp.waitFor(`window.__wavelliteApp.getFramebufferStats().framesRendered >= 10`, 150000);
+        console.log(`         ${item.id}: >= 10 frames rendered, sending input & probing pixels...`);
+        await cdp.evaluate(`window.__wavelliteApp.sendFramebufferMouse({ x: 380, y: 220, buttons: 0 })`);
+        for (const code of item.keys) {
+          await cdp.evaluate(`window.__wavelliteApp.sendFramebufferKey(${JSON.stringify(code)}, true)`);
+          await new Promise((r) => setTimeout(r, 70));
+          await cdp.evaluate(`window.__wavelliteApp.sendFramebufferKey(${JSON.stringify(code)}, false)`);
+          await new Promise((r) => setTimeout(r, 90));
+        }
+        const pix = await probeCanvasNonBlack();
+        assert.equal(pix.width, 800, `[${item.id}] Expected 800px framebuffer width`);
+        assert.equal(pix.height, 480, `[${item.id}] Expected 480px framebuffer height`);
+        assert.equal(pix.ok, true, `[${item.id}] Expected rendered non-blank WebGL2 pixels, got ${JSON.stringify(pix)}`);
+        if (item.shot) {
+          await cdp.screenshot(item.shot);
+        }
+        // Send [Q] to exit cleanly and verify Exit 0!
+        await cdp.evaluate(`window.__wavelliteApp.sendFramebufferKey('KeyQ', true)`);
+        await new Promise((r) => setTimeout(r, 80));
+        await cdp.evaluate(`window.__wavelliteApp.sendFramebufferKey('KeyQ', false)`);
+        await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Exit 0'`, 15000);
+        console.log(`      ✓ [prog_framebuffer] ${item.id} verified (800x480 WebGL2 OffscreenCanvas, ${pix.nonBlack} lit samples, clean Exit 0).`);
+      }
+    }
+
+    // Verify unforked D-Shwagginz/doo-cr + shareware DOOM1.WAD asset!
+    if (!onlyFilter || onlyFilter.has('doom_doo_cr')) {
+      console.log('      -> Compiling & launching doom_doo_cr (unforked D-Shwagginz/doo-cr + DOOM1.WAD)...');
+      await cdp.evaluate(`(() => { const sel = document.getElementById('sel-examples'); sel.value = 'doom_doo_cr'; sel.dispatchEvent(new Event('change')); })()`);
+      await cdp.evaluate(`document.getElementById('btn-run').click()`);
+      await cdp.waitFor(`window.__wavelliteApp.getFramebufferStats().framesRendered >= 20`, 240000);
+
+      const doomMeta = await cdp.evaluate(`({
+        fb: window.__wavelliteApp.getFramebufferStats(),
+        shards: window.__wavelliteApp.getState().installedShards.map((s) => s.name),
+        assets: window.__wavelliteApp.getState().downloadedAssets.map((a) => a.path),
+        raw: window.__wavelliteApp.getRawOutput(),
+      })`);
+      assert.ok(doomMeta.shards.includes('raylib-cr') && doomMeta.shards.includes('doo-cr'), `Expected raylib-cr & doo-cr shards, got ${doomMeta.shards}`);
+      assert.ok(doomMeta.assets.includes('DOOM1.WAD'), `Expected DOOM1.WAD binary asset mounted, got ${doomMeta.assets}`);
+      assert.equal(doomMeta.fb.width, 1024);
+      assert.equal(doomMeta.fb.height, 768);
+      const doomTitlePix = await probeCanvasNonBlack();
+      assert.equal(doomTitlePix.ok, true, `Expected rendered DOOM TITLEPIC pixels on canvas, got ${JSON.stringify(doomTitlePix)}`);
+      await cdp.screenshot('wavellite_doom_title.png');
+
+      // Press Enter 5 times to enter DOOM menu -> New Game -> Knee-Deep in the Dead -> Hurt Me Plenty -> E1M1 Hangar!
+      for (let step = 0; step < 5; step++) {
+        await cdp.evaluate(`window.__wavelliteApp.sendFramebufferKey('Enter', true)`);
+        await new Promise((r) => setTimeout(r, 90));
+        await cdp.evaluate(`window.__wavelliteApp.sendFramebufferKey('Enter', false)`);
+        await new Promise((r) => setTimeout(r, 280));
+      }
+      await new Promise((r) => setTimeout(r, 1400));
+      const doomGamePix = await probeCanvasNonBlack();
+      assert.equal(doomGamePix.ok, true, `Expected rendered DOOM E1M1 gameplay pixels on canvas, got ${JSON.stringify(doomGamePix)}`);
+      await cdp.screenshot('wavellite_doom_gameplay.png');
+
+      await cdp.evaluate(`document.getElementById('btn-stop').click()`);
+      await cdp.waitFor(`document.getElementById('run-exit-badge').textContent === 'Terminated'`, 15000);
+      console.log(`      ✓ [prog_framebuffer] doom_doo_cr (unforked D-Shwagginz/doo-cr + DOOM1.WAD) verified (1024x768 TITLEPIC + E1M1 Hangar)!`);
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. `#v1=` URL Hash Sharing & Warm CacheStorage Reload + Zero Uncaught JS Errors
+    // -------------------------------------------------------------------------
+    console.log('[10/10] Testing #v1= compressed URL sharing & warm CacheStorage reload...');
     await cdp.evaluate(`window.__wavelliteApp.setCode("puts \\"shared_from_url_#{21 * 2}\\"")`);
     await cdp.evaluate(`document.getElementById('btn-share').click()`);
     const sharedUrl = await cdp.waitFor(`window.location.hash.startsWith('#v1=') ? window.location.href : null`, 10000);
@@ -808,7 +1013,7 @@ async function main() {
     );
     console.log(`      URL share restored cleanly (warm boot status: "${warmStatus}", 0 uncaught page exceptions).`);
 
-    console.log('\n✓ ALL 80 CRYSTAL EXAMPLES + MACROS & DSLS EXPLORER + VIRTUAL PORT GUI + RUN/STOP STATE MACHINE SPECS PASSED VIA CDP!');
+    console.log('\n✓ ALL 86 CRYSTAL EXAMPLES + RAYLIB WEBGL2 FRAMEBUFFER + PLAYABLE DOO-CR + STATS SIDEBAR + FEATURE SWITCHES SPECS PASSED VIA CDP!');
   } finally {
     if (cdp) {
       try { cdp.ws.close(); } catch (_) {}

@@ -98,10 +98,88 @@ if [ ! -f "$WASM_DEPS_CACHE/libyaml.a" ]; then
   find "$BUILD_DIR/deps_src/libyaml-build" -name "libyaml.a" -exec cp {} "$WASM_DEPS_CACHE/libyaml.a" \;
 fi
 
+if [ ! -f "$WASM_DEPS_CACHE/libraylib.a" ] || \
+   [ "$REPO_ROOT/c_src/rcore_wavellite.c" -nt "$WASM_DEPS_CACHE/libraylib.a" ] || \
+   [ "$REPO_ROOT/c_src/raudio_wavellite.c" -nt "$WASM_DEPS_CACHE/libraylib.a" ]; then
+  echo "[WavelliteBuild] Cross-compiling Raylib 6.0 (Worker OffscreenCanvas WebGL2 + WebAudio) for wasm32-emscripten..."
+  mkdir -p "$BUILD_DIR/deps_src"
+  if [ ! -f "$BUILD_DIR/deps_src/raylib/src/raylib.h" ]; then
+    rm -rf "$BUILD_DIR/deps_src/raylib"
+    git clone --depth 1 --branch 6.0 https://github.com/raysan5/raylib.git "$BUILD_DIR/deps_src/raylib"
+  fi
+  RAY_SRC="$BUILD_DIR/deps_src/raylib/src"
+  RAY_OBJ="$BUILD_DIR/deps_src/raylib-objs"
+  rm -rf "$RAY_OBJ"
+  mkdir -p "$RAY_OBJ"
+  RAY_CFLAGS=(-Os -fPIC -fwasm-exceptions -ffunction-sections -fdata-sections -DGRAPHICS_API_OPENGL_ES2 "-I$RAY_SRC")
+  emcc "${RAY_CFLAGS[@]}" -c "$REPO_ROOT/c_src/rcore_wavellite.c" -o "$RAY_OBJ/rcore_wavellite.o"
+  emcc "${RAY_CFLAGS[@]}" -c "$REPO_ROOT/c_src/raudio_wavellite.c" -o "$RAY_OBJ/raudio_wavellite.o"
+  emcc "${RAY_CFLAGS[@]}" -c "$RAY_SRC/rshapes.c" -o "$RAY_OBJ/rshapes.o"
+  emcc "${RAY_CFLAGS[@]}" -c "$RAY_SRC/rtextures.c" -o "$RAY_OBJ/rtextures.o"
+  emcc "${RAY_CFLAGS[@]}" -c "$RAY_SRC/rtext.c" -o "$RAY_OBJ/rtext.o"
+  emcc "${RAY_CFLAGS[@]}" -c "$RAY_SRC/rmodels.c" -o "$RAY_OBJ/rmodels.o"
+  emar rcs "$WASM_DEPS_CACHE/libraylib.a" \
+    "$RAY_OBJ/rcore_wavellite.o" \
+    "$RAY_OBJ/raudio_wavellite.o" \
+    "$RAY_OBJ/rshapes.o" \
+    "$RAY_OBJ/rtextures.o" \
+    "$RAY_OBJ/rtext.o" \
+    "$RAY_OBJ/rmodels.o"
+fi
+
+if [ ! -f "$WASM_DEPS_CACHE/libraygui.a" ]; then
+  echo "[WavelliteBuild] Cross-compiling Raygui 5.0 for wasm32-emscripten..."
+  mkdir -p "$BUILD_DIR/deps_src"
+  if [ ! -f "$BUILD_DIR/deps_src/raylib/src/raylib.h" ]; then
+    rm -rf "$BUILD_DIR/deps_src/raylib"
+    git clone --depth 1 --branch 6.0 https://github.com/raysan5/raylib.git "$BUILD_DIR/deps_src/raylib"
+  fi
+  if [ ! -f "$BUILD_DIR/deps_src/raygui/src/raygui.h" ]; then
+    rm -rf "$BUILD_DIR/deps_src/raygui"
+    git clone --depth 1 --branch 5.0 https://github.com/raysan5/raygui.git "$BUILD_DIR/deps_src/raygui"
+  fi
+  mkdir -p "$BUILD_DIR/deps_src/raygui-objs"
+  printf '#define RAYGUI_IMPLEMENTATION\n#include "raygui.h"\n' > "$BUILD_DIR/deps_src/raygui-objs/raygui_impl.c"
+  emcc -Os -fPIC -fwasm-exceptions -ffunction-sections -fdata-sections \
+    -Wno-unused-parameter -Wno-unused-variable -Wno-sign-compare \
+    "-I$BUILD_DIR/deps_src/raylib/src" "-I$BUILD_DIR/deps_src/raygui/src" \
+    -c "$BUILD_DIR/deps_src/raygui-objs/raygui_impl.c" -o "$BUILD_DIR/deps_src/raygui-objs/raygui_impl.o"
+  emar rcs "$WASM_DEPS_CACHE/libraygui.a" "$BUILD_DIR/deps_src/raygui-objs/raygui_impl.o"
+fi
+
+if [ ! -f "$WASM_DEPS_CACHE/libADLMIDI.a" ]; then
+  echo "[WavelliteBuild] Cross-compiling libADLMIDI for wasm32-emscripten..."
+  rm -rf "$BUILD_DIR/deps_src/libADLMIDI" "$BUILD_DIR/deps_src/libADLMIDI-build"
+  mkdir -p "$BUILD_DIR/deps_src"
+  git clone --depth 1 https://github.com/Wohlstand/libADLMIDI.git "$BUILD_DIR/deps_src/libADLMIDI"
+  emcmake cmake -S "$BUILD_DIR/deps_src/libADLMIDI" -B "$BUILD_DIR/deps_src/libADLMIDI-build" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DlibADLMIDI_STATIC=ON \
+    -DlibADLMIDI_SHARED=OFF \
+    -DWITH_MIDI_SEQUENCER=ON \
+    -DWITH_EMBEDDED_BANKS=ON \
+    -DUSE_DOSBOX_EMULATOR=ON \
+    -DUSE_NUKED_EMULATOR=ON \
+    -DUSE_OPAL_EMULATOR=OFF \
+    -DUSE_JAVA_EMULATOR=OFF \
+    -DUSE_ESFMU_EMULATOR=OFF \
+    -DUSE_MAME_EMULATOR=OFF \
+    -DUSE_YMFM_EMULATOR=OFF \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DCMAKE_C_FLAGS="-Os -fPIC -fwasm-exceptions -ffunction-sections -fdata-sections" \
+    -DCMAKE_CXX_FLAGS="-Os -fPIC -fwasm-exceptions -ffunction-sections -fdata-sections"
+  cmake --build "$BUILD_DIR/deps_src/libADLMIDI-build" -j "$JOBS"
+  find "$BUILD_DIR/deps_src/libADLMIDI-build" -name "libADLMIDI*.a" -exec cp {} "$WASM_DEPS_CACHE/libADLMIDI.a" \;
+fi
+
 cp -f "$WASM_DEPS_CACHE/libgc.a" "$KIT_STAGE/libgc.a"
 cp -f "$WASM_DEPS_CACHE/libpcre2-8.a" "$KIT_STAGE/libpcre2-8.a"
 cp -f "$WASM_DEPS_CACHE/libz.a" "$KIT_STAGE/libz.a"
 cp -f "$WASM_DEPS_CACHE/libyaml.a" "$KIT_STAGE/libyaml.a"
+cp -f "$WASM_DEPS_CACHE/libraylib.a" "$KIT_STAGE/libraylib.a"
+cp -f "$WASM_DEPS_CACHE/libraygui.a" "$KIT_STAGE/libraygui.a"
+cp -f "$WASM_DEPS_CACHE/libADLMIDI.a" "$KIT_STAGE/libADLMIDI.a"
 
 python3 - "$KIT_STAGE" "$DIST_WASM_DIR/web_link_kit.zip" <<'PY'
 import os, sys, zipfile
@@ -301,13 +379,17 @@ EMCC_FORCE_STDLIBS=1 emcc "$REPO_ROOT/c_src/wavellite_runner.c" \
   -sINVOKE_RUN=0 \
   -sNO_EXIT_RUNTIME=1 \
   -sALLOW_MEMORY_GROWTH=1 \
-  -sINITIAL_MEMORY=33554432 \
+  -sINITIAL_MEMORY=67108864 \
   -sMAXIMUM_MEMORY=1073741824 \
   -sSTACK_SIZE=8388608 \
   -sFILESYSTEM=1 \
   -sFORCE_FILESYSTEM=1 \
-  -sEXPORTED_FUNCTIONS=_wavellite_flush_stdio,_wavellite_stack_base,_wavellite_stack_end,_wavellite_pty_set_mode,_wavellite_pty_get_mode,_wavellite_pty_read,_wavellite_pty_has_ready,_wavellite_wait_ms,_wavellite_net_notify_port,_wavellite_net_poll_packet,_wavellite_net_ui_send,_wavellite_net_ui_close,_wavellite_http_fetch,_wavellite_ws_connect,_wavellite_ws_send,_wavellite_ws_close,_malloc,_free \
-  -sEXPORTED_RUNTIME_METHODS=FS,LDSO,loadDynamicLibrary,UTF8ToString,stringToUTF8,lengthBytesUTF8,stackSave,stackRestore,stackAlloc,HEAP8,HEAPU8,HEAP32,HEAPU32,wasmMemory \
+  -sMIN_WEBGL_VERSION=2 \
+  -sMAX_WEBGL_VERSION=2 \
+  -sOFFSCREENCANVAS_SUPPORT=1 \
+  -lGL \
+  -sEXPORTED_FUNCTIONS=_wavellite_flush_stdio,_wavellite_stack_base,_wavellite_stack_end,_wavellite_pty_set_mode,_wavellite_pty_get_mode,_wavellite_pty_read,_wavellite_pty_has_ready,_wavellite_wait_ms,_wavellite_net_notify_port,_wavellite_net_poll_packet,_wavellite_net_ui_send,_wavellite_net_ui_close,_wavellite_http_fetch,_wavellite_ws_connect,_wavellite_ws_send,_wavellite_ws_close,_wavellite_fb_init,_wavellite_fb_close,_wavellite_fb_set_title,_wavellite_fb_set_size,_wavellite_fb_set_cursor_state,_wavellite_fb_set_clipboard,_wavellite_fb_get_clipboard,_wavellite_fb_present,_wavellite_fb_poll_input,_wavellite_audio_init,_wavellite_audio_close,_wavellite_audio_queued_frames,_wavellite_audio_push_pcm,_wavellite_gl_keepalive_probe,_malloc,_free \
+  -sEXPORTED_RUNTIME_METHODS=FS,GL,LDSO,loadDynamicLibrary,UTF8ToString,stringToUTF8,lengthBytesUTF8,stackSave,stackRestore,stackAlloc,HEAP8,HEAPU8,HEAP32,HEAPU32,wasmMemory \
   -o "$DIST_WASM_DIR/wavellite_runner.js"
 
 # 8. Ensure vendored frontend bundles (CodeMirror 6, xterm.js, Binaryen) & stage static web/ site into dist/

@@ -2131,3 +2131,351 @@ h1.window-title,
     display: none;
   }
 }
+
+/* ============================================================================
+ * Shards Manager Program Feature Switches
+ * ============================================================================ */
+.shards-features-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding: 0.35rem 0;
+  border-top: 1px dotted var(--border-color);
+  border-bottom: 1px dotted var(--border-color);
+}
+
+.shards-feature-toggles {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.feature-switch-chip {
+  background: var(--bg-window);
+  color: var(--text-dim);
+  border: 1px dashed var(--border-color);
+  padding: 0.14rem 0.48rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.12s ease;
+  user-select: none;
+}
+
+.feature-switch-chip:hover {
+  border-style: solid;
+  color: var(--text-color);
+  box-shadow: 1px 1px 0px var(--shadow-color);
+}
+
+.feature-switch-chip.active {
+  border-style: solid;
+  background: var(--border-color);
+  color: var(--bg-color);
+  box-shadow: 2px 2px 0px var(--shadow-color);
+}
+
+/* ============================================================================
+ * Raylib WebGL2 Framebuffer Mini-Window (#panel-framebuffer)
+ * ============================================================================ */
+.panel-framebuffer-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-window);
+}
+
+.fb-toolbar {
+  flex-wrap: wrap;
+}
+
+.fb-toolbar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  flex-wrap: wrap;
+}
+
+.fb-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  overflow: auto;
+  background-color: var(--bg-color);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--border-color) 18%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 14px 14px;
+}
+
+.fb-window-card {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  max-height: 100%;
+  border: 2px solid var(--border-color);
+  background: var(--bg-window);
+  box-shadow: 5px 5px 0px var(--shadow-color);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fb-window-card.is-focused {
+  border-color: var(--border-active);
+  box-shadow: 5px 5px 0px var(--border-active);
+}
+
+.fb-window-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.24rem 0.6rem;
+  background: var(--border-color);
+  color: var(--bg-color);
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-weight: 700;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.fb-window-card.is-focused .fb-window-titlebar {
+  background: var(--border-active);
+}
+
+.fb-window-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fb-window-status {
+  font-size: 0.68rem;
+  padding: 0.04rem 0.32rem;
+  border: 1px solid currentColor;
+  flex-shrink: 0;
+}
+
+.fb-canvas-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #101114;
+  overflow: hidden;
+  min-width: 220px;
+  min-height: 140px;
+}
+
+.framebuffer-canvas {
+  display: block;
+  background: #101114;
+  outline: none;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.framebuffer-canvas.is-pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.fb-empty-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.1rem;
+  background: color-mix(in srgb, var(--bg-window) 92%, transparent);
+  text-align: center;
+}
+
+.fb-empty-box {
+  max-width: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--text-dim);
+}
+
+.fb-empty-box strong {
+  color: var(--text-color);
+  font-size: 0.82rem;
+}
+
+/* ============================================================================
+ * Hidden Right-Edge Pop-Out Stats & Compiler Telemetry Sidebar
+ * ============================================================================ */
+.stats-sidebar-tab {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 9400;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.65rem 0.36rem;
+  background: var(--bg-window);
+  color: var(--text-color);
+  border: 2px solid var(--border-color);
+  border-right: none;
+  box-shadow: -3px 3px 0px var(--shadow-color);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.14s ease, color 0.14s ease, padding-right 0.14s ease;
+}
+
+.stats-sidebar-tab:hover,
+.stats-sidebar-tab.is-open {
+  background: var(--border-color);
+  color: var(--bg-color);
+  padding-right: 0.52rem;
+}
+
+.stats-sidebar-tab.has-errors {
+  border-color: var(--accent-color);
+}
+
+.stats-sidebar-tab.is-compiling .status-dot {
+  background: var(--accent-color);
+  animation: solvinBlink 0.8s infinite steps(2, start);
+}
+
+.stats-sidebar-tab:hover .status-dot,
+.stats-sidebar-tab.is-open .status-dot {
+  border-color: var(--bg-color);
+  background: var(--bg-color);
+}
+
+.stats-sidebar-tab-text {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.stats-sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9450;
+  background: rgba(0, 0, 0, 0.32);
+}
+
+.stats-sidebar {
+  position: fixed;
+  top: 0.85rem;
+  right: 0.85rem;
+  bottom: 0.85rem;
+  width: min(520px, calc(100vw - 1.7rem));
+  z-index: 9500;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(calc(100% + 2rem));
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.16s ease;
+}
+
+.stats-sidebar.is-open {
+  transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.stats-sidebar-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 0.85rem;
+  background: var(--bg-window);
+}
+
+.stats-section {
+  border: 1px solid var(--border-color);
+  background: var(--bg-color);
+  display: flex;
+  flex-direction: column;
+}
+
+.stats-section-header {
+  padding: 0.35rem 0.65rem;
+  border-bottom: 1px dashed var(--border-color);
+  background: var(--bg-window);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-color);
+}
+
+.stats-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+  padding: 0.6rem;
+}
+
+@media (max-width: 520px) {
+  .stats-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.stat-metric-card {
+  border: 1px solid var(--border-color);
+  background: var(--bg-window);
+  padding: 0.4rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  box-shadow: 2px 2px 0px var(--shadow-color);
+}
+
+.stat-metric-label {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: var(--text-dim);
+  letter-spacing: 0.03em;
+}
+
+.stat-metric-value {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compiler-log-output {
+  margin: 0 0.65rem 0.65rem;
+  padding: 0.55rem 0.65rem;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  background: var(--bg-window);
+  color: var(--text-color);
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

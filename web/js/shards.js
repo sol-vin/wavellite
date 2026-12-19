@@ -13,6 +13,138 @@ const DB_NAME = 'wavellite_shards_v1';
 const STORE_NAME = 'packages';
 const memFallbackCache = new Map();
 
+const BUILTIN_CRYMBLE_UI_WASM_SHIM_FILES = Object.freeze({
+  'shard.yml': `name: crymble-ui
+version: 1.11.0
+crystal: ">= 1.14.0"
+`,
+  'src/crymble-ui.cr': `# Wavellite WebAssembly Compatibility Shim for wolfgang371/crymbleui
+module CrymbleUI
+  record EmbeddedImage, path : String
+
+  class Widget
+  end
+
+  class TextInputEvent
+    getter? submit : Bool
+
+    def initialize(@submit : Bool = false)
+    end
+  end
+
+  abstract class App
+    macro embed_image(path)
+      ::CrymbleUI::EmbeddedImage.new({{path}})
+    end
+
+    macro state(decl)
+      {% if decl.is_a?(TypeDeclaration) %}
+        property {{decl.var.id}} : {{decl.type}} = {{decl.value}}
+      {% elsif decl.is_a?(Assign) %}
+        property {{decl.target.id}} = {{decl.value}}
+      {% else %}
+        property {{decl}}
+      {% end %}
+    end
+
+    abstract def build : Widget
+
+    def play
+    end
+
+    def quit : Nil
+    end
+
+    def window(title : String, width : Number, height : Number, **_opts, &) : Widget
+      yield
+      Widget.new
+    end
+
+    def vstack(**_opts, &) : Widget
+      yield
+      Widget.new
+    end
+
+    def hstack(**_opts, &) : Widget
+      yield
+      Widget.new
+    end
+
+    def expanded(flex : Number = 1, **_opts, &) : Widget
+      yield
+      Widget.new
+    end
+
+    def tabs(**_opts, &) : Widget
+      yield
+      Widget.new
+    end
+
+    def tab(label : String, **_opts, &) : Widget
+      yield
+      Widget.new
+    end
+
+    def scroll_view(**_opts, &) : Widget
+      yield
+      Widget.new
+    end
+
+    def spacer(**_opts) : Widget
+      Widget.new
+    end
+
+    def image(src, width : Number? = nil, height : Number? = nil, **_opts) : Widget
+      Widget.new
+    end
+
+    def text(content : String, **_opts) : Widget
+      Widget.new
+    end
+
+    def text_input(value : String = "", placeholder : String = "", on_event : Proc(String, TextInputEvent, Nil)? = nil, **_opts) : Widget
+      Widget.new
+    end
+
+    def text_input(value : String = "", placeholder : String = "", on_event : Proc(String, TextInputEvent, Nil)? = nil, **_opts, &block : String ->) : Widget
+      Widget.new
+    end
+
+    def checkbox(label : String, checked : Bool = false, **_opts) : Widget
+      Widget.new
+    end
+
+    def checkbox(label : String, checked : Bool = false, **_opts, &block : Bool ->) : Widget
+      Widget.new
+    end
+
+    def combo_box(items : Array(String), selected : Int32 = 0, **_opts) : Widget
+      Widget.new
+    end
+
+    def combo_box(items : Array(String), selected : Int32 = 0, **_opts, &block : Int32, String ->) : Widget
+      Widget.new
+    end
+
+    def button(label : String, id : String? = nil, **_opts, &block : ->) : Widget
+      Widget.new
+    end
+  end
+
+  def self.run_gui(app : App) : Nil
+    if false
+      app.build
+    end
+    app.play
+  end
+
+  def self.run(app : App) : Nil
+    run_gui(app)
+  end
+end
+`,
+});
+
 export const DEFAULT_SHARD_YML = `name: wavellite_app
 version: 0.1.0
 
@@ -24,7 +156,20 @@ dependencies:
     branch: main
 `;
 
+export const DEFAULT_PROGRAM_FEATURES = Object.freeze({
+  framebuffer: false,
+  output: true,
+  network: false,
+  input: false,
+});
+
 export const QUICK_ADD_SHARDS = [
+  {
+    name: 'raylib-cr',
+    github: 'sol-vin/raylib-cr',
+    branch: 'wasm',
+    desc: 'Raylib 6.0 + Raygui 5.0 + RLGL + Raymath + RAudio WebAssembly 2D/3D graphics & audio bindings',
+  },
   {
     name: 'opal',
     github: 'sol-vin/opal',
@@ -314,7 +459,7 @@ export async function clearShardsCache() {
 function shouldIncludeShardFile(relPath, byteSize) {
   const clean = relPath.replace(/^\/+/, '');
   if (!clean || clean.includes('..')) return false;
-  if (byteSize && byteSize > 524288) return false;
+  if (byteSize && byteSize > 2097152) return false;
   if (clean === 'shard.yml' || clean === 'LICENSE' || clean === 'LICENSE.md') return true;
   if (clean.startsWith('src/')) return true;
   return false;
@@ -371,10 +516,16 @@ async function resolveTargetRefAndTree(dep, githubToken) {
     } catch (_) {}
   }
 
-  // 2. Fallback to GitHub Git Trees API (for unindexed commits/branches)
+  // 2. Fallback to GitHub Git Trees API (for unindexed commits/branches or >50 MB repos)
+  let effectiveToken = githubToken || '';
+  if (!effectiveToken) {
+    try {
+      effectiveToken = (typeof localStorage !== 'undefined' && localStorage.getItem('wavellite_github_token')) || '';
+    } catch (_) {}
+  }
   const ghHeaders = { Accept: 'application/vnd.github+json' };
-  if (githubToken) {
-    ghHeaders.Authorization = `Bearer ${githubToken}`;
+  if (effectiveToken) {
+    ghHeaders.Authorization = `Bearer ${effectiveToken}`;
   }
   for (const ref of candidateRefs) {
     try {
@@ -415,6 +566,40 @@ async function fetchSingleShardFile(owner, repo, resolvedRef, relPath) {
 }
 
 async function fetchShardPackage(dep, { forceRefresh = false, githubToken = '', onProgress = null } = {}) {
+  const repoSlug = `${dep.owner}/${dep.repo}`.toLowerCase();
+
+  // Built-in WebAssembly compatibility shim for desktop-only CSFML3 `wolfgang371/crymbleui`
+  // (required by `D-Shwagginz/doo-cr` v0.2.0+ launcher `src/crymble.cr`), enabling unforked
+  // `doo-cr` to type-check `Doocr::LaunchApp < CrymbleUI::App` and boot straight into the
+  // Raylib WebGL2 Framebuffer without downloading 100 MB of native desktop SFML3 libraries.
+  if (dep.name === 'crymble-ui' || repoSlug === 'wolfgang371/crymbleui') {
+    return {
+      name: dep.name || 'crymble-ui',
+      repo: `${dep.owner}/${dep.repo}`,
+      ref: 'wasm-shim-1.11.0',
+      files: BUILTIN_CRYMBLE_UI_WASM_SHIM_FILES,
+      fromCache: true,
+    };
+  }
+
+  // Transparently upgrade non-Wasm transitive `raylib-cr` dependencies (e.g. `d-shwagginz/raylib-cr`
+  // or `ianrash/raylib-cr`) to `sol-vin/raylib-cr@wasm` so shards depending on `raylib-cr` work
+  // out-of-the-box in WebAssembly even if not manually overridden in the root `shard.yml`.
+  if (
+    dep.name === 'raylib-cr' &&
+    (repoSlug === 'd-shwagginz/raylib-cr' || repoSlug === 'ianrash/raylib-cr')
+  ) {
+    dep = {
+      ...dep,
+      owner: 'sol-vin',
+      repo: 'raylib-cr',
+      branch: 'wasm',
+      version: '',
+      tag: '',
+      commit: '',
+    };
+  }
+
   const { owner, repo, name } = dep;
   const specHint = dep.commit || dep.tag || dep.branch || dep.version || 'latest';
   const hintKey = `${owner}/${repo}@${specHint}`;
@@ -549,4 +734,263 @@ export async function resolveAndFetchShards(yamlText, options = {}) {
   }
 
   return { files: mountedFiles, installed };
+}
+
+/**
+ * Parses optional top-level `wavellite:` configuration from `shard.yml`:
+ *   wavellite:
+ *     features:
+ *       framebuffer: true
+ *       output: true
+ *       network: false
+ *       input: false
+ *     assets:
+ *       - path: DOOM1.WAD
+ *         url: https://raw.githubusercontent.com/...
+ */
+export function parseShardYmlWavelliteConfig(yamlText) {
+  const result = {
+    hasWavelliteBlock: false,
+    hasFeatures: false,
+    features: {},
+    assets: [],
+  };
+  if (!yamlText || typeof yamlText !== 'string') return result;
+
+  const lines = yamlText.split(/\r?\n/);
+  let inWavellite = false;
+  let section = '';
+  let sectionIndent = -1;
+  let currentAsset = null;
+
+  for (const rawLine of lines) {
+    const cleaned = stripInlineComment(rawLine);
+    if (!cleaned.trim()) continue;
+    const indent = cleaned.match(/^ */)[0].length;
+    const trimmed = cleaned.trim();
+
+    if (!inWavellite) {
+      if (indent === 0 && /^wavellite\s*:\s*$/.test(trimmed)) {
+        inWavellite = true;
+        result.hasWavelliteBlock = true;
+        section = '';
+        sectionIndent = -1;
+        currentAsset = null;
+      }
+      continue;
+    }
+
+    if (indent === 0 && !trimmed.startsWith('-')) {
+      inWavellite = false;
+      currentAsset = null;
+      if (/^wavellite\s*:\s*$/.test(trimmed)) {
+        inWavellite = true;
+      }
+      continue;
+    }
+
+    if (sectionIndent < 0 || indent <= sectionIndent) {
+      const secMatch = trimmed.match(/^([A-Za-z0-9_.-]+)\s*:\s*$/);
+      if (secMatch && (secMatch[1] === 'features' || secMatch[1] === 'assets')) {
+        section = secMatch[1];
+        sectionIndent = indent;
+        currentAsset = null;
+        if (section === 'features') result.hasFeatures = true;
+        continue;
+      }
+    }
+
+    if (section === 'features' && indent > sectionIndent) {
+      const kv = trimmed.match(/^([A-Za-z0-9_.-]+)\s*:\s*(.+)$/);
+      if (!kv) continue;
+      const key = kv[1].toLowerCase();
+      const rawVal = unquoteYamlScalar(kv[2]).toLowerCase();
+      const boolVal = rawVal === 'true' || rawVal === 'yes' || rawVal === 'on' || rawVal === '1';
+      if (key === 'framebuffer' || key === 'output' || key === 'network' || key === 'input') {
+        result.features[key] = boolVal;
+      } else if (key === 'terminal') {
+        result.features.output = boolVal;
+      } else if (key === 'stdin' || key === 'argv') {
+        result.features.input = boolVal;
+      }
+    } else if (section === 'assets' && indent >= sectionIndent) {
+      if (trimmed.startsWith('-')) {
+        currentAsset = { path: '', url: '' };
+        result.assets.push(currentAsset);
+        const rest = trimmed.slice(1).trim();
+        const inlineKv = rest.match(/^([A-Za-z0-9_.-]+)\s*:\s*(.+)$/);
+        if (inlineKv) {
+          const k = inlineKv[1].toLowerCase();
+          const v = unquoteYamlScalar(inlineKv[2]);
+          if (k === 'path') currentAsset.path = v;
+          else if (k === 'url') currentAsset.url = v;
+        }
+      } else if (currentAsset) {
+        const kv = trimmed.match(/^([A-Za-z0-9_.-]+)\s*:\s*(.+)$/);
+        if (kv) {
+          const k = kv[1].toLowerCase();
+          const v = unquoteYamlScalar(kv[2]);
+          if (k === 'path') currentAsset.path = v;
+          else if (k === 'url') currentAsset.url = v;
+        }
+      }
+    }
+  }
+
+  result.assets = result.assets.filter((a) => a.path && a.url);
+  return result;
+}
+
+/**
+ * Updates (or appends) `wavellite.features:` inside `shard.yml` while preserving
+ * all dependencies and any `wavellite.assets:` list.
+ */
+export function updateShardYmlWavelliteFeatures(yamlText, features) {
+  const norm = {
+    framebuffer: Boolean(features && features.framebuffer),
+    output: features && features.output !== undefined ? Boolean(features.output) : true,
+    network: Boolean(features && features.network),
+    input: Boolean(features && features.input),
+  };
+  const featuresLines = [
+    '  features:',
+    `    framebuffer: ${norm.framebuffer}`,
+    `    output: ${norm.output}`,
+    `    network: ${norm.network}`,
+    `    input: ${norm.input}`,
+  ];
+
+  const base = (yamlText && typeof yamlText === 'string' && yamlText.trim())
+    ? yamlText
+    : 'name: wavellite_app\nversion: 0.1.0\n';
+  const lines = base.split(/\r?\n/);
+
+  let wvStart = -1;
+  let wvEnd = lines.length;
+  for (let i = 0; i < lines.length; i++) {
+    const cleaned = stripInlineComment(lines[i]);
+    const trimmed = cleaned.trim();
+    if (!trimmed) continue;
+    const indent = cleaned.match(/^ */)[0].length;
+    if (wvStart < 0) {
+      if (indent === 0 && /^wavellite\s*:\s*$/.test(trimmed)) {
+        wvStart = i;
+      }
+    } else if (indent === 0 && !trimmed.startsWith('-')) {
+      wvEnd = i;
+      break;
+    }
+  }
+
+  if (wvStart < 0) {
+    const trimmedBase = base.replace(/\s*$/, '');
+    return `${trimmedBase}\n\nwavellite:\n${featuresLines.join('\n')}\n`;
+  }
+
+  // Locate `features:` sub-block inside `wavellite:` if already present
+  let featStart = -1;
+  let featEnd = wvEnd;
+  let featIndent = -1;
+  for (let i = wvStart + 1; i < wvEnd; i++) {
+    const cleaned = stripInlineComment(lines[i]);
+    const trimmed = cleaned.trim();
+    if (!trimmed) continue;
+    const indent = cleaned.match(/^ */)[0].length;
+    if (featStart < 0) {
+      if (/^features\s*:\s*$/.test(trimmed)) {
+        featStart = i;
+        featIndent = indent;
+      }
+    } else if (indent <= featIndent) {
+      featEnd = i;
+      break;
+    }
+  }
+
+  if (featStart >= 0) {
+    const updated = [
+      ...lines.slice(0, featStart),
+      ...featuresLines,
+      ...lines.slice(featEnd),
+    ];
+    return updated.join('\n').replace(/\s*$/, '\n');
+  }
+
+  const updated = [
+    ...lines.slice(0, wvStart + 1),
+    ...featuresLines,
+    ...lines.slice(wvStart + 1),
+  ];
+  return updated.join('\n').replace(/\s*$/, '\n');
+}
+
+async function fetchBinaryAssetWithProgress(url, label, onProgress) {
+  const resp = await fetch(url);
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status} downloading asset ${label} (${url})`);
+  }
+  const total = parseInt(resp.headers.get('content-length') || '0', 10) || 0;
+  if (!resp.body || typeof onProgress !== 'function') {
+    const ab = await resp.arrayBuffer();
+    return new Uint8Array(ab);
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.byteLength;
+    const mb = (loaded / (1024 * 1024)).toFixed(2);
+    const totStr = total > 0 ? ` / ${(total / (1024 * 1024)).toFixed(2)} MB` : ' MB';
+    onProgress(`Downloading asset ${label} (${mb}${totStr})…`);
+  }
+  const out = new Uint8Array(loaded);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Resolves and caches binary workspace assets declared under `wavellite.assets:` in `shard.yml`.
+ */
+export async function resolveAndFetchWorkspaceAssets(assets, { forceRefresh = false, onProgress = null } = {}) {
+  if (!Array.isArray(assets) || assets.length === 0) {
+    return { files: {}, downloaded: [] };
+  }
+  const files = {};
+  const downloaded = [];
+
+  for (const item of assets) {
+    const cleanPath = String(item.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const url = String(item.url || '').trim();
+    if (!cleanPath || cleanPath.includes('..') || !url) continue;
+
+    const cacheKey = `asset:${url}`;
+    if (!forceRefresh) {
+      const hit = await idbGet(cacheKey);
+      if (hit && hit.bytes && hit.bytes.byteLength > 0) {
+        const u8 = hit.bytes instanceof Uint8Array ? hit.bytes : new Uint8Array(hit.bytes);
+        files[cleanPath] = u8;
+        downloaded.push({ path: cleanPath, url, byteLength: u8.byteLength, fromCache: true });
+        continue;
+      }
+    }
+
+    if (onProgress) onProgress(`Fetching binary asset ${cleanPath}…`);
+    const bytes = await fetchBinaryAssetWithProgress(url, cleanPath, onProgress);
+    await idbPut({
+      cacheKey,
+      bytes,
+      cachedAt: Date.now(),
+    });
+    files[cleanPath] = bytes;
+    downloaded.push({ path: cleanPath, url, byteLength: bytes.byteLength, fromCache: false });
+  }
+
+  return { files, downloaded };
 }

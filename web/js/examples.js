@@ -1,11 +1,11 @@
 // =============================================================================
-// Curated Tiered Crystal Feature Catalog & Whole-Program Workspaces (80 Items)
+// Curated Tiered Crystal Feature Catalog & Whole-Program Workspaces (86 Items)
 // =============================================================================
-// Organized across 4 progressive tracks and 15 dedicated categories:
+// Organized across 4 progressive tracks and 16 dedicated categories:
 //   01 // BASIC & FUNDAMENTALS (16 examples across 4 categories)
 //   02 // ADVANCED & STDLIB    (25 examples across 4 categories)
 //   03 // MACROS & DSLS        (24 examples across 4 categories)
-//   04 // WHOLE PROGRAMS       (15 examples across 3 categories)
+//   04 // WHOLE PROGRAMS       (21 examples across 4 categories)
 // =============================================================================
 
 export const EXAMPLE_TIERS = [
@@ -39,7 +39,7 @@ export const EXAMPLE_TIERS = [
     shortLabel: 'PROGRAMS',
     label: 'Whole Programs & Apps',
     icon: 'rocket',
-    desc: 'Complete multi-file applications, Lapis combat engines, bytecode VMs, query engines, ANSI visual simulations, virtual servers, and TUIs.',
+    desc: 'Complete multi-file applications, Raylib 2D/3D WebGL2 framebuffer apps, playable DOOM (doo-cr), Lapis combat engines, VMs, servers, and TUIs.',
   },
 ];
 
@@ -146,7 +146,7 @@ export const EXAMPLE_CATEGORIES = [
     desc: 'Transition-table FSMs, Lapis dual-paradigm unified fsm macro, hierarchical guarded HFSMs, Celestine domain builders, UI box-tree builders, and typed SQL builders.',
   },
 
-  // --- 04 // WHOLE PROGRAMS & APPS (3 categories) ---
+  // --- 04 // WHOLE PROGRAMS & APPS (4 categories) ---
   {
     id: 'prog_apps',
     tier: 'programs',
@@ -170,6 +170,14 @@ export const EXAMPLE_CATEGORIES = [
     shortLabel: 'TUIs & PTY Apps',
     icon: 'terminal',
     desc: 'Interactive Opal TEA TUI (sol-vin/opal shard), Conway Game of Life simulator, PTY engineering calculator, and STDIN stream analyzer.',
+  },
+  {
+    id: 'prog_framebuffer',
+    tier: 'programs',
+    label: 'Raylib & Framebuffer Graphics',
+    shortLabel: 'Framebuffer & Raylib',
+    icon: 'sparkles',
+    desc: 'Hardware-accelerated WebGL2 2D/3D graphics, drawing zoo, Raygui 5.0 + RAudio synth, GLSL ES shaders, and playable DOOM (D-Shwagginz/doo-cr).',
   },
 ];
 
@@ -6844,6 +6852,990 @@ else
   puts "Median : #{median.round(2)}"
   puts "Range  : #{sorted.first} .. #{sorted.last}"
 end
+`,
+    },
+  },
+
+  // ===========================================================================
+  // TIER 04 // WHOLE PROGRAMS & APPS — 16. RAYLIB & FRAMEBUFFER GRAPHICS (6)
+  // ===========================================================================
+  {
+    id: 'raylib_drawing_zoo',
+    tier: 'programs',
+    category: 'prog_framebuffer',
+    label: 'Raylib 2D Drawing Functions Zoo (sol-vin/raylib-cr)',
+    summary: '5-page interactive showcase of Raylib 6.0 2D primitives: lines, splines, circles, rings, rounded/gradient rects, polygons, additive blending, and scissor clipping.',
+    tags: ['Raylib', 'framebuffer', '2D', 'graphics', 'shards'],
+    framebuffer: true,
+    interactive: true,
+    hasShards: true,
+    features: { framebuffer: true, output: true, network: false, input: false },
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'shard.yml': `name: wavellite_raylib_zoo
+version: 0.1.0
+
+dependencies:
+  raylib-cr:
+    github: sol-vin/raylib-cr
+    branch: wasm
+
+wavellite:
+  features:
+    framebuffer: true
+    output: true
+    network: false
+    input: false
+`,
+      'main.cr': `require "raylib-cr"
+
+WIDTH  = 800
+HEIGHT = 480
+PAGES  = ["1: LINES & SPLINES", "2: CIRCLES & RINGS", "3: RECTS & GRADIENTS", "4: POLYS & TRIS", "5: BLEND & SCISSOR"]
+
+def col(r : Int32, g : Int32, b : Int32, a : Int32 = 255) : Raylib::Color
+  Raylib::Color.new(r: r.to_u8, g: g.to_u8, b: b.to_u8, a: a.to_u8)
+end
+
+def vec2(x : Number, y : Number) : Raylib::Vector2
+  Raylib::Vector2.new(x: x.to_f32, y: y.to_f32)
+end
+
+def rect(x : Number, y : Number, w : Number, h : Number) : Raylib::Rectangle
+  Raylib::Rectangle.new(x: x.to_f32, y: y.to_f32, width: w.to_f32, height: h.to_f32)
+end
+
+Raylib.init_window(WIDTH, HEIGHT, "Wavellite // Raylib 2D Drawing Functions Zoo")
+Raylib.set_target_fps(60)
+
+page = 0
+paused = false
+t = 0.0_f32
+frames = 0
+
+puts "Raylib 2D Drawing Zoo ready (#{WIDTH}x#{HEIGHT}) — keys [1-5] or [Left/Right] switch pages, [Space] pause, [Q] quit."
+
+until Raylib.close_window?
+  break if Raylib.key_pressed?(Raylib::KeyboardKey::Q)
+
+  paused = !paused if Raylib.key_pressed?(Raylib::KeyboardKey::Space)
+  page = (page - 1) % PAGES.size if Raylib.key_pressed?(Raylib::KeyboardKey::Left)
+  page = (page + 1) % PAGES.size if Raylib.key_pressed?(Raylib::KeyboardKey::Right)
+  5.times do |idx|
+    if Raylib.key_pressed?(Raylib::KeyboardKey::One.value + idx)
+      page = idx
+    end
+  end
+
+  mouse = Raylib.get_mouse_position
+  if Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
+    PAGES.size.times do |idx|
+      tab_rec = rect(14 + idx * 155, 42, 149, 26)
+      page = idx if Raylib.check_collision_point_rec?(mouse, tab_rec)
+    end
+  end
+
+  t += Raylib.get_frame_time unless paused
+  frames += 1
+
+  bg = col(13, 17, 23)
+  panel = col(21, 27, 36)
+  border = col(48, 62, 79)
+  accent = col(56, 189, 248)
+  emerald = col(52, 211, 153)
+  amber = col(251, 191, 36)
+  coral = col(248, 113, 113)
+  violet = col(167, 139, 250)
+
+  Raylib.begin_drawing
+  Raylib.clear_background(bg)
+
+  Raylib.draw_rectangle(0, 0, WIDTH, 76, col(17, 22, 30))
+  Raylib.draw_line(0, 76, WIDTH, 76, border)
+  Raylib.draw_text("WAVELLITE // RAYLIB 6.0 2D DRAWING ZOO", 16, 12, 18, accent)
+  Raylib.draw_fps(WIDTH - 96, 12)
+
+  PAGES.each_with_index do |title, idx|
+    active = idx == page
+    tr = rect(14 + idx * 155, 42, 149, 26)
+    Raylib.draw_rectangle_rounded(tr, 0.25_f32, 6, active ? col(28, 56, 78) : panel)
+    Raylib.draw_rectangle_rounded_lines_ex(tr, 0.25_f32, 6, 1.5_f32, active ? accent : border)
+    Raylib.draw_text(title, (tr.x + 8).to_i, (tr.y + 7).to_i, 11, active ? Raylib::RAYWHITE : col(148, 163, 184))
+  end
+
+  case page
+  when 0
+    Raylib.draw_text("DrawLine / DrawLineEx / DrawLineDashed / DrawLineBezier", 24, 92, 16, Raylib::RAYWHITE)
+    8.times do |i|
+      y = 124 + i * 12
+      Raylib.draw_line(28, y, 230, y + (Math.sin(t * 2.0 + i * 0.5) * 14).to_i, col(56, 189, 248, 110 + i * 18))
+    end
+    Raylib.draw_line_ex(vec2(260, 128), vec2(480, 175), 5.0_f32, emerald)
+    Raylib.draw_line_dashed(vec2(260, 195), vec2(480, 195), 12, 6, amber)
+    Raylib.draw_line_bezier(vec2(520, 125), vec2(760, 205 + Math.sin(t * 1.8) * 24), 4.0_f32, coral)
+
+    Raylib.draw_text("DrawSplineCatmullRom / DrawSplineBasis", 24, 246, 16, Raylib::RAYWHITE)
+    pts = StaticArray(Raylib::Vector2, 6).new do |i|
+      px = 45.0_f32 + i * 140.0_f32
+      py = 340.0_f32 + Math.sin(t * 2.2_f32 + i * 0.9_f32).to_f32 * 48.0_f32
+      vec2(px, py)
+    end
+    Raylib.draw_spline_catmull_rom(pts.to_unsafe, pts.size, 4.0_f32, accent)
+    pts_basis = StaticArray(Raylib::Vector2, 6).new do |i|
+      vec2(pts[i].x, pts[i].y + 42.0_f32)
+    end
+    Raylib.draw_spline_basis(pts_basis.to_unsafe, pts_basis.size, 3.0_f32, violet)
+    pts.each { |pt| Raylib.draw_circle_v(pt, 5.5_f32, amber) }
+  when 1
+    sweep = 220.0_f32 + Math.sin(t * 1.6_f32).to_f32 * 95.0_f32
+    Raylib.draw_text("DrawCircle & Gradient", 44, 96, 15, Raylib::RAYWHITE)
+    Raylib.draw_circle(95, 190, 54.0_f32, emerald)
+    Raylib.draw_circle_lines(95, 190, 62.0_f32, Raylib::RAYWHITE)
+    Raylib.draw_circle_gradient(vec2(230, 190), 58.0_f32, amber, col(180, 38, 90, 40))
+
+    Raylib.draw_text("DrawCircleSector & Lines", 340, 96, 15, Raylib::RAYWHITE)
+    Raylib.draw_circle_sector(vec2(430, 190), 62.0_f32, 0.0_f32, sweep, 36, accent)
+    Raylib.draw_circle_sector_lines(vec2(430, 190), 68.0_f32, 0.0_f32, sweep, 36, Raylib::RAYWHITE)
+
+    Raylib.draw_text("DrawRing & DrawRingLines", 565, 96, 15, Raylib::RAYWHITE)
+    Raylib.draw_ring(vec2(665, 190), 32.0_f32, 64.0_f32, -90.0_f32, -90.0_f32 + sweep, 40, violet)
+    Raylib.draw_ring_lines(vec2(665, 190), 28.0_f32, 68.0_f32, 0.0_f32, 360.0_f32, 40, border)
+
+    Raylib.draw_text("Concentric Harmonic Ring Array", 44, 294, 15, Raylib::RAYWHITE)
+    9.times do |i|
+      cx = 76.0_f32 + i * 80.0_f32
+      ang = (t * 75.0_f32 + i * 32.0_f32) % 360.0_f32
+      Raylib.draw_ring(vec2(cx, 372), 16.0_f32, 30.0_f32, ang, ang + 250.0_f32, 24, col(56 + i * 20, 210 - i * 14, 235))
+    end
+  when 2
+    Raylib.draw_text("Rectangles, Rounded Corners & Multi-Corner Gradients", 24, 96, 16, Raylib::RAYWHITE)
+    Raylib.draw_rectangle(36, 134, 150, 96, panel)
+    Raylib.draw_rectangle_lines_ex(rect(36, 134, 150, 96), 3.0_f32, accent)
+
+    round = 0.25_f32 + (Math.sin(t * 2.0_f32).to_f32 + 1.0_f32) * 0.25_f32
+    Raylib.draw_rectangle_rounded(rect(216, 134, 165, 96), round, 12, col(32, 74, 68))
+    Raylib.draw_rectangle_rounded_lines_ex(rect(216, 134, 165, 96), round, 12, 2.5_f32, emerald)
+
+    Raylib.draw_rectangle_gradient_h(412, 134, 165, 96, accent, violet)
+    Raylib.draw_rectangle_gradient_ex(rect(605, 134, 160, 96), emerald, accent, violet, coral)
+
+    Raylib.draw_text("DrawRectanglePro (Rotating Pivot Lattice)", 24, 266, 16, Raylib::RAYWHITE)
+    7.times do |i|
+      cx = 92.0_f32 + i * 102.0_f32
+      rot = t * 55.0_f32 + i * 18.0_f32
+      Raylib.draw_rectangle_pro(rect(cx, 362, 62, 62), vec2(31, 31), rot, col(60 + i * 26, 170, 245 - i * 20, 220))
+    end
+  when 3
+    Raylib.draw_text("DrawTriangle / DrawTriangleFan / DrawPoly / DrawPolyLinesEx", 24, 96, 16, Raylib::RAYWHITE)
+    wobble = Math.sin(t * 2.4_f32).to_f32 * 14.0_f32
+    v1 = vec2(120, 130 + wobble)
+    v2 = vec2(48, 248)
+    v3 = vec2(192, 248)
+    Raylib.draw_triangle(v1, v2, v3, col(46, 134, 193))
+    Raylib.draw_triangle_lines(v1, v2, v3, Raylib::RAYWHITE)
+
+    fan = StaticArray(Raylib::Vector2, 8).new do |i|
+      if i == 0
+        vec2(330, 192)
+      else
+        a = (i - 1) * (Math::PI / 3.0) + t * 0.8
+        vec2(330 + Math.cos(a) * 64, 192 + Math.sin(a) * 64)
+      end
+    end
+    Raylib.draw_triangle_fan(fan.to_unsafe, fan.size, emerald)
+
+    Raylib.draw_poly(vec2(540, 192), 6, 62.0_f32, t * 35.0_f32, violet)
+    Raylib.draw_poly_lines_ex(vec2(695, 192), 8, 62.0_f32, -t * 35.0_f32, 4.0_f32, amber)
+
+    (3..8).each_with_index do |sides, idx|
+      cx = 95.0_f32 + idx * 122.0_f32
+      Raylib.draw_poly(vec2(cx, 360), sides, 42.0_f32, t * 40.0_f32, col(45 + idx * 32, 195 - idx * 15, 230, 200))
+      Raylib.draw_poly_lines_ex(vec2(cx, 360), sides, 46.0_f32, -t * 25.0_f32, 2.0_f32, Raylib::RAYWHITE)
+      Raylib.draw_text("#{sides}-gon", (cx - 18).to_i, 414, 13, col(180, 194, 210))
+    end
+  else
+    Raylib.draw_text("BeginBlendMode(Additive)", 48, 96, 16, Raylib::RAYWHITE)
+    Raylib.begin_blend_mode(Raylib::BlendMode::Additive.value)
+    [
+      {col(240, 70, 90, 190), 0.0_f32},
+      {col(60, 220, 140, 190), 2.094_f32},
+      {col(65, 150, 250, 190), 4.188_f32},
+      {col(245, 190, 55, 170), 3.141_f32},
+    ].each do |orb_col, phase|
+      ox = 195.0_f32 + Math.cos(t * 1.7_f32 + phase).to_f32 * 44.0_f32
+      oy = 265.0_f32 + Math.sin(t * 2.1_f32 + phase).to_f32 * 38.0_f32
+      Raylib.draw_circle_gradient(vec2(ox, oy), 78.0_f32, orb_col, col(0, 0, 0, 0))
+    end
+    Raylib.end_blend_mode
+
+    Raylib.draw_text("BeginScissorMode (Animated Clipping Window)", 418, 96, 16, Raylib::RAYWHITE)
+    clip_box = rect(418, 128, 344, 290)
+    Raylib.draw_rectangle_lines_ex(clip_box, 1.5_f32, border)
+    sx = (445 + (Math.sin(t * 1.5) + 1.0) * 70).to_i
+    sy = (152 + (Math.cos(t * 1.9) + 1.0) * 52).to_i
+    Raylib.begin_scissor_mode(sx, sy, 160, 130)
+    Raylib.draw_rectangle(418, 128, 344, 290, col(20, 42, 62))
+    14.times do |row|
+      Raylib.draw_line(418, 136 + row * 22, 762, 136 + row * 22, col(56, 189, 248, 95))
+      Raylib.draw_text("SCISSOR CLIPPED LAYER // WAVELLITE", 434, 140 + row * 22, 13, emerald)
+    end
+    Raylib.end_scissor_mode
+    Raylib.draw_rectangle_lines(sx, sy, 160, 130, amber)
+  end
+
+  Raylib.draw_rectangle(0, HEIGHT - 28, WIDTH, 28, col(17, 22, 30))
+  Raylib.draw_text("Keys: [1-5] / [Left/Right] Page  |  [Click Tabs]  |  [Space] #{paused ? "Resume" : "Pause"}  |  [Q] Quit", 16, HEIGHT - 20, 13, col(148, 163, 184))
+
+  Raylib.end_drawing
+end
+
+Raylib.close_window
+puts "Raylib 2D Drawing Zoo exited cleanly after #{frames} frames."
+`,
+    },
+  },
+  {
+    id: 'raylib_camera_particles',
+    tier: 'programs',
+    category: 'prog_framebuffer',
+    label: '2D Camera, Procedural Textures & Particle Collisions',
+    summary: 'Generates an in-memory checkerboard texture, tracks world-space mouse coordinates via Camera2D pan/zoom, and simulates additive particles rebounding off obstacles.',
+    tags: ['Raylib', 'framebuffer', 'Camera2D', 'particles', 'collisions'],
+    framebuffer: true,
+    interactive: true,
+    hasShards: true,
+    features: { framebuffer: true, output: true, network: false, input: false },
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'shard.yml': `name: wavellite_raylib_camera2d
+version: 0.1.0
+
+dependencies:
+  raylib-cr:
+    github: sol-vin/raylib-cr
+    branch: wasm
+
+wavellite:
+  features:
+    framebuffer: true
+    output: true
+    network: false
+    input: false
+`,
+      'main.cr': `require "raylib-cr"
+
+WIDTH  = 800
+HEIGHT = 480
+
+struct Particle
+  property pos : Raylib::Vector2
+  property vel : Raylib::Vector2
+  property radius : Float32
+  property life : Float32
+  property hue_col : Raylib::Color
+
+  def initialize(@pos, @vel, @radius, @life, @hue_col)
+  end
+end
+
+def vec2(x : Number, y : Number) : Raylib::Vector2
+  Raylib::Vector2.new(x: x.to_f32, y: y.to_f32)
+end
+
+def col(r : Int32, g : Int32, b : Int32, a : Int32 = 255) : Raylib::Color
+  Raylib::Color.new(r: r.to_u8, g: g.to_u8, b: b.to_u8, a: a.to_u8)
+end
+
+Raylib.init_window(WIDTH, HEIGHT, "Wavellite // 2D Camera, Procedural Texture & Collisions")
+Raylib.set_target_fps(60)
+
+grid_img = Raylib.gen_image_checked(512, 512, 32, 32, col(18, 25, 35), col(24, 34, 48))
+grid_tex = Raylib.load_texture_from_image(grid_img)
+Raylib.unload_image(grid_img)
+
+camera = Raylib::Camera2D.new(
+  offset: vec2(WIDTH / 2.0, HEIGHT / 2.0),
+  target: vec2(0, 0),
+  rotation: 0.0_f32,
+  zoom: 1.0_f32
+)
+
+obstacles = [
+  Raylib::Rectangle.new(x: -220.0_f32, y: -110.0_f32, width: 120.0_f32, height: 70.0_f32),
+  Raylib::Rectangle.new(x: 90.0_f32, y: -130.0_f32, width: 140.0_f32, height: 80.0_f32),
+  Raylib::Rectangle.new(x: -70.0_f32, y: 75.0_f32, width: 160.0_f32, height: 64.0_f32),
+]
+
+particles = Array(Particle).new(256)
+probe_radius = 28.0_f32
+rng = Random::PCG32.new(0x5017_u64)
+frames = 0
+
+puts "2D Camera & Particle Collider ready — Move mouse, WASD/Arrows pan, Wheel zoom, [R] reset, [Q] quit."
+
+until Raylib.close_window?
+  break if Raylib.key_pressed?(Raylib::KeyboardKey::Q)
+  dt = Raylib.get_frame_time.clamp(0.001_f32, 0.05_f32)
+  frames += 1
+
+  pan_speed = 260.0_f32 * dt / camera.zoom
+  camera.target.x -= pan_speed if Raylib.key_down?(Raylib::KeyboardKey::A) || Raylib.key_down?(Raylib::KeyboardKey::Left)
+  camera.target.x += pan_speed if Raylib.key_down?(Raylib::KeyboardKey::D) || Raylib.key_down?(Raylib::KeyboardKey::Right)
+  camera.target.y -= pan_speed if Raylib.key_down?(Raylib::KeyboardKey::W) || Raylib.key_down?(Raylib::KeyboardKey::Up)
+  camera.target.y += pan_speed if Raylib.key_down?(Raylib::KeyboardKey::S) || Raylib.key_down?(Raylib::KeyboardKey::Down)
+
+  wheel = Raylib.get_mouse_wheel_move
+  if wheel != 0.0_f32
+    camera.zoom = (camera.zoom + wheel * 0.12_f32).clamp(0.45_f32, 2.75_f32)
+  end
+  if Raylib.key_pressed?(Raylib::KeyboardKey::R)
+    camera.target = vec2(0, 0)
+    camera.zoom = 1.0_f32
+  end
+
+  world_mouse = Raylib.get_screen_to_world_2d(Raylib.get_mouse_position, camera)
+  burst = Raylib.mouse_button_down?(Raylib::MouseButton::Left) ? 6 : 2
+  burst.times do
+    ang = rng.rand(1.0_f32) * (Math::PI.to_f32 * 2.0_f32)
+    spd = 45.0_f32 + rng.rand(1.0_f32) * 145.0_f32
+    c = col(56 + rng.rand(180), 170 + rng.rand(80), 245, 230)
+    particles << Particle.new(
+      world_mouse,
+      vec2(Math.cos(ang) * spd, Math.sin(ang) * spd),
+      3.5_f32 + rng.rand(1.0_f32) * 4.5_f32,
+      1.0_f32,
+      c
+    )
+  end
+
+  particles.reject! { |pt| pt.life <= 0.0_f32 }
+  particles.size.times do |idx|
+    pt = particles[idx]
+    nx = pt.pos.x + pt.vel.x * dt
+    ny = pt.pos.y + pt.vel.y * dt
+    vx = pt.vel.x
+    vy = pt.vel.y + 90.0_f32 * dt
+    obstacles.each do |obs|
+      if Raylib.check_collision_circle_rec?(vec2(nx, ny), pt.radius, obs)
+        vy = -vy.abs * 0.78_f32
+        ny = obs.y - pt.radius
+      end
+    end
+    pt.pos = vec2(nx, ny)
+    pt.vel = vec2(vx, vy)
+    pt.life -= dt * 0.85_f32
+    particles[idx] = pt
+  end
+
+  Raylib.begin_drawing
+  Raylib.clear_background(col(11, 15, 22))
+
+  Raylib.begin_mode_2d(camera)
+  (-1..1).each do |ty|
+    (-1..1).each do |tx|
+      Raylib.draw_texture(grid_tex, tx * 512 - 256, ty * 512 - 256, Raylib::WHITE)
+    end
+  end
+
+  hit_count = 0
+  obstacles.each do |obs|
+    colliding = Raylib.check_collision_circle_rec?(world_mouse, probe_radius, obs)
+    hit_count += 1 if colliding
+    fill = colliding ? col(96, 36, 55, 220) : col(28, 44, 62, 210)
+    rim = colliding ? col(248, 113, 113) : col(56, 189, 248)
+    Raylib.draw_rectangle_rounded(obs, 0.18_f32, 8, fill)
+    Raylib.draw_rectangle_rounded_lines_ex(obs, 0.18_f32, 8, 2.5_f32, rim)
+  end
+
+  Raylib.begin_blend_mode(Raylib::BlendMode::Additive.value)
+  particles.each do |pt|
+    alpha = (pt.life.clamp(0.0_f32, 1.0_f32) * 235.0_f32).to_u8
+    c = Raylib::Color.new(r: pt.hue_col.r, g: pt.hue_col.g, b: pt.hue_col.b, a: alpha)
+    Raylib.draw_circle_v(pt.pos, pt.radius, c)
+  end
+  Raylib.end_blend_mode
+
+  probe_col = hit_count > 0 ? col(248, 113, 113) : col(52, 211, 153)
+  Raylib.draw_circle_lines_v(world_mouse, probe_radius, probe_col)
+  Raylib.draw_circle_v(world_mouse, 4.0_f32, probe_col)
+  Raylib.end_mode_2d
+
+  Raylib.draw_rectangle(12, 12, 420, 68, col(15, 20, 28, 225))
+  Raylib.draw_rectangle_lines(12, 12, 420, 68, col(52, 68, 88))
+  Raylib.draw_text("CAMERA2D + COLLISIONS // Particles: #{particles.size}  Hits: #{hit_count}", 24, 22, 15, col(56, 189, 248))
+  Raylib.draw_text("WASD/Arrows: Pan | Wheel: Zoom (#{camera.zoom.round(2)}x) | Click: Burst | [R] Reset | [Q] Quit", 24, 48, 12, col(168, 182, 198))
+  Raylib.draw_fps(WIDTH - 92, 16)
+  Raylib.end_drawing
+end
+
+Raylib.unload_texture(grid_tex)
+Raylib.close_window
+puts "2D Camera & Particle Collider exited after #{frames} frames."
+`,
+    },
+  },
+  {
+    id: 'raylib_3d_orbital_scene',
+    tier: 'programs',
+    category: 'prog_framebuffer',
+    label: 'Raylib 3D Orbit Camera, Procedural Torus & Ray Picking',
+    summary: '3D perspective scene with a generated torus mesh, orbiting satellite cubes, wireframe overlays, and mouse ray-box collision picking.',
+    tags: ['Raylib', 'framebuffer', '3D', 'Camera3D', 'raycasting'],
+    framebuffer: true,
+    interactive: true,
+    hasShards: true,
+    features: { framebuffer: true, output: true, network: false, input: false },
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'shard.yml': `name: wavellite_raylib_3d
+version: 0.1.0
+
+dependencies:
+  raylib-cr:
+    github: sol-vin/raylib-cr
+    branch: wasm
+
+wavellite:
+  features:
+    framebuffer: true
+    output: true
+    network: false
+    input: false
+`,
+      'main.cr': `require "raylib-cr"
+
+WIDTH  = 800
+HEIGHT = 480
+
+def vec3(x : Number, y : Number, z : Number) : Raylib::Vector3
+  Raylib::Vector3.new(x: x.to_f32, y: y.to_f32, z: z.to_f32)
+end
+
+def col(r : Int32, g : Int32, b : Int32, a : Int32 = 255) : Raylib::Color
+  Raylib::Color.new(r: r.to_u8, g: g.to_u8, b: b.to_u8, a: a.to_u8)
+end
+
+Raylib.init_window(WIDTH, HEIGHT, "Wavellite // Raylib 3D Meshes, Orbit Camera & Ray Picking")
+Raylib.set_target_fps(60)
+
+torus_mesh = Raylib.gen_mesh_torus(0.42_f32, 1.55_f32, 20, 36)
+torus_model = Raylib.load_model_from_mesh(torus_mesh)
+
+yaw = 0.65_f32
+pitch = 0.42_f32
+dist = 8.4_f32
+t = 0.0_f32
+selected_idx = -1
+frames = 0
+
+puts "Raylib 3D Orbital Scene ready — Drag mouse or Arrow keys to orbit, Wheel to zoom, Hover/Click cubes to pick, [Q] quit."
+
+until Raylib.close_window?
+  break if Raylib.key_pressed?(Raylib::KeyboardKey::Q)
+  dt = Raylib.get_frame_time
+  t += dt
+  frames += 1
+
+  if Raylib.mouse_button_down?(Raylib::MouseButton::Right) || Raylib.mouse_button_down?(Raylib::MouseButton::Left)
+    delta = Raylib.get_mouse_delta
+    yaw -= delta.x * 0.008_f32
+    pitch = (pitch + delta.y * 0.008_f32).clamp(0.12_f32, 1.35_f32)
+  end
+  yaw -= 1.6_f32 * dt if Raylib.key_down?(Raylib::KeyboardKey::Left)
+  yaw += 1.6_f32 * dt if Raylib.key_down?(Raylib::KeyboardKey::Right)
+  pitch = (pitch + 1.1_f32 * dt).clamp(0.12_f32, 1.35_f32) if Raylib.key_down?(Raylib::KeyboardKey::Up)
+  pitch = (pitch - 1.1_f32 * dt).clamp(0.12_f32, 1.35_f32) if Raylib.key_down?(Raylib::KeyboardKey::Down)
+
+  wheel = Raylib.get_mouse_wheel_move
+  dist = (dist - wheel * 0.65_f32).clamp(4.2_f32, 15.0_f32) if wheel != 0.0_f32
+
+  cam_pos = vec3(
+    Math.cos(pitch) * Math.sin(yaw) * dist,
+    Math.sin(pitch) * dist + 1.1,
+    Math.cos(pitch) * Math.cos(yaw) * dist
+  )
+  camera = Raylib::Camera3D.new(
+    position: cam_pos,
+    target: vec3(0, 0.7, 0),
+    up: vec3(0, 1, 0),
+    fovy: 46.0_f32,
+    projection: Raylib::CameraProjection::Perspective.value
+  )
+
+  ray = Raylib.get_screen_to_world_ray(Raylib.get_mouse_position, camera)
+  hovered_idx = -1
+  best_dist = Float32::MAX
+
+  satellites = StaticArray(Raylib::Vector3, 4).new do |i|
+    ang = t * 0.85_f32 + i * (Math::PI.to_f32 * 0.5_f32)
+    vec3(Math.cos(ang) * 3.1_f32, 0.75_f32 + Math.sin(t * 2.0_f32 + i) * 0.35_f32, Math.sin(ang) * 3.1_f32)
+  end
+
+  satellites.each_with_index do |pos, idx|
+    box = Raylib::BoundingBox.new(
+      min: vec3(pos.x - 0.55_f32, pos.y - 0.55_f32, pos.z - 0.55_f32),
+      max: vec3(pos.x + 0.55_f32, pos.y + 0.55_f32, pos.z + 0.55_f32)
+    )
+    hit = Raylib.get_ray_collision_box(ray, box)
+    if hit.hit && hit.distance < best_dist
+      best_dist = hit.distance
+      hovered_idx = idx
+    end
+  end
+  if hovered_idx >= 0 && Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
+    selected_idx = hovered_idx
+  end
+
+  Raylib.begin_drawing
+  Raylib.clear_background(col(12, 16, 23))
+
+  Raylib.begin_mode_3d(camera)
+  Raylib.draw_grid(16, 1.0_f32)
+
+  axis = vec3(0.45, 1.0, 0.25)
+  Raylib.draw_model_ex(torus_model, vec3(0, 1.15, 0), axis, t * 48.0_f32, vec3(1, 1, 1), col(38, 128, 184))
+  Raylib.draw_model_wires_ex(torus_model, vec3(0, 1.15, 0), axis, t * 48.0_f32, vec3(1.01, 1.01, 1.01), col(125, 211, 252))
+  Raylib.draw_sphere(vec3(0, 1.15, 0), 0.48_f32, col(52, 211, 153))
+  Raylib.draw_sphere_wires(vec3(0, 1.15, 0), 0.52_f32, 10, 12, Raylib::RAYWHITE)
+
+  satellites.each_with_index do |pos, idx|
+    is_hov = idx == hovered_idx
+    is_sel = idx == selected_idx
+    c_fill = is_sel ? col(251, 191, 36) : (is_hov ? col(248, 113, 113) : col(88, 108, 228))
+    Raylib.draw_cylinder(vec3(pos.x, 0.0, pos.z), 0.12_f32, 0.18_f32, pos.y, 12, col(42, 56, 74))
+    Raylib.draw_cube(pos, 0.95_f32, 0.95_f32, 0.95_f32, c_fill)
+    Raylib.draw_cube_wires(pos, 1.02_f32, 1.02_f32, 1.02_f32, Raylib::RAYWHITE)
+  end
+
+  Raylib.end_mode_3d
+
+  Raylib.draw_rectangle(12, 12, 470, 68, col(16, 22, 31, 225))
+  Raylib.draw_rectangle_lines(12, 12, 470, 68, col(52, 68, 88))
+  status = hovered_idx >= 0 ? "Hovering Node ##{hovered_idx + 1}" : (selected_idx >= 0 ? "Selected Node ##{selected_idx + 1}" : "Hover a satellite cube to ray-pick")
+  Raylib.draw_text("RAYLIB 3D ORBIT + RAY PICKING // #{status}", 24, 22, 15, col(56, 189, 248))
+  Raylib.draw_text("Drag / Arrows: Orbit  |  Wheel: Zoom  |  Click Cube: Select  |  [Q] Quit", 24, 48, 12, col(168, 182, 198))
+  Raylib.draw_fps(WIDTH - 92, 16)
+  Raylib.end_drawing
+end
+
+Raylib.unload_model(torus_model)
+Raylib.close_window
+puts "Raylib 3D Orbital Scene exited after #{frames} frames."
+`,
+    },
+  },
+  {
+    id: 'raylib_raygui_workbench',
+    tier: 'programs',
+    category: 'prog_framebuffer',
+    label: 'Raygui 5.0 Immediate-Mode UI & RAudio Chord Synth',
+    summary: 'Combines Raygui 5.0 sliders, checkboxes, buttons, and HSV color picker with procedural 16-bit PCM RAudio WebAudio chord synthesis.',
+    tags: ['Raylib', 'Raygui', 'RAudio', 'framebuffer', 'GUI'],
+    framebuffer: true,
+    interactive: true,
+    hasShards: true,
+    features: { framebuffer: true, output: true, network: false, input: false },
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'shard.yml': `name: wavellite_raygui_workbench
+version: 0.1.0
+
+dependencies:
+  raylib-cr:
+    github: sol-vin/raylib-cr
+    branch: wasm
+
+wavellite:
+  features:
+    framebuffer: true
+    output: true
+    network: false
+    input: false
+`,
+      'main.cr': `require "raylib-cr"
+require "raylib-cr/raygui"
+require "raylib-cr/audio"
+
+WIDTH  = 800
+HEIGHT = 480
+
+def rect(x : Number, y : Number, w : Number, h : Number) : Raylib::Rectangle
+  Raylib::Rectangle.new(x: x.to_f32, y: y.to_f32, width: w.to_f32, height: h.to_f32)
+end
+
+def vec2(x : Number, y : Number) : Raylib::Vector2
+  Raylib::Vector2.new(x: x.to_f32, y: y.to_f32)
+end
+
+def col(r : Int32, g : Int32, b : Int32, a : Int32 = 255) : Raylib::Color
+  Raylib::Color.new(r: r.to_u8, g: g.to_u8, b: b.to_u8, a: a.to_u8)
+end
+
+def synth_tone_sound(freq_hz : Float64, duration_sec : Float64 = 0.28) : RAudio::Sound
+  sample_rate = 44100
+  frames = (sample_rate * duration_sec).to_i
+  pcm = Slice(Int16).new(frames) do |i|
+    t = i.to_f64 / sample_rate
+    env = Math.exp(-t * 8.5) * (1.0 - Math.exp(-t * 140.0))
+    sig = Math.sin(2.0 * Math::PI * freq_hz * t) * 0.72 +
+          Math.sin(2.0 * Math::PI * (freq_hz * 2.0) * t) * 0.20 +
+          Math.sin(2.0 * Math::PI * (freq_hz * 3.0) * t) * 0.08
+    (sig * env * 24000.0).clamp(-32767.0, 32767.0).to_i16
+  end
+  wave = RAudio::Wave.new(
+    frame_count: frames.to_u32,
+    sample_rate: sample_rate.to_u32,
+    sample_size: 16_u32,
+    channels: 1_u32,
+    data: pcm.to_unsafe.as(Void*)
+  )
+  RAudio.load_sound_from_wave(wave)
+end
+
+Raylib.init_window(WIDTH, HEIGHT, "Wavellite // Raygui 5.0 Workbench & RAudio Synth")
+RAudio.init_audio_device
+Raylib.set_target_fps(60)
+
+notes = [
+  {"C4 (261 Hz)", synth_tone_sound(261.63)},
+  {"E4 (329 Hz)", synth_tone_sound(329.63)},
+  {"G4 (392 Hz)", synth_tone_sound(392.00)},
+  {"C5 (523 Hz)", synth_tone_sound(523.25)},
+]
+
+speed = 1.4_f32
+radius = 115.0_f32
+sides_f = 6.0_f32
+pitch = 1.0_f32
+wireframe = true
+additive = true
+tint = col(56, 189, 248, 230)
+phase = 0.0_f32
+frames = 0
+
+puts "Raygui 5.0 Workbench & RAudio Synth ready — Use sliders, color picker & synth buttons (or keys 1-4), [Q] quit."
+
+until Raylib.close_window?
+  break if Raylib.key_pressed?(Raylib::KeyboardKey::Q)
+  phase += Raylib.get_frame_time * speed
+  frames += 1
+
+  notes.each_with_index do |(_, snd), idx|
+    if Raylib.key_pressed?(Raylib::KeyboardKey::One.value + idx)
+      RAudio.set_sound_pitch(snd, pitch)
+      RAudio.play_sound(snd)
+    end
+  end
+
+  Raylib.begin_drawing
+  Raylib.clear_background(col(13, 18, 26))
+
+  stage_center = vec2(265, 252)
+  Raylib.draw_text("WAVELLITE // RAYGUI 5.0 + RAUDIO SYNTH", 20, 16, 18, col(56, 189, 248))
+  Raylib.draw_rectangle_lines(18, 48, 494, 412, col(44, 58, 76))
+
+  Raylib.begin_blend_mode(Raylib::BlendMode::Additive.value) if additive
+  sides = sides_f.round.to_i.clamp(3, 12)
+  5.times do |layer|
+    r = radius - layer * 16.0_f32
+    next if r < 14.0_f32
+    rot = (phase * 52.0_f32) + layer * 18.0_f32
+    layer_col = Raylib::Color.new(r: tint.r, g: tint.g, b: tint.b, a: (190 - layer * 28).clamp(40, 255).to_u8)
+    Raylib.draw_poly(stage_center, sides, r, rot, layer_col)
+    if wireframe
+      Raylib.draw_poly_lines_ex(stage_center, sides, r + 3.0_f32, -rot * 0.7_f32, 2.0_f32, Raylib::RAYWHITE)
+    end
+  end
+  Raylib.end_blend_mode if additive
+
+  Raygui.panel(rect(526, 48, 256, 412), "RAYGUI 5.0 CONTROLS")
+  Raygui.slider_bar(rect(584, 86, 176, 18), "Speed", speed.round(2).to_s, pointerof(speed), 0.0_f32, 4.0_f32)
+  Raygui.slider_bar(rect(584, 114, 176, 18), "Radius", radius.to_i.to_s, pointerof(radius), 40.0_f32, 185.0_f32)
+  Raygui.slider_bar(rect(584, 142, 176, 18), "Sides", sides.to_s, pointerof(sides_f), 3.0_f32, 12.0_f32)
+  Raygui.slider_bar(rect(584, 170, 176, 18), "Pitch", pitch.round(2).to_s, pointerof(pitch), 0.5_f32, 2.0_f32)
+
+  Raygui.check_box(rect(542, 202, 18, 18), "Wireframe Overlay", pointerof(wireframe))
+  Raygui.check_box(rect(682, 202, 18, 18), "Additive", pointerof(additive))
+
+  Raygui.color_picker(rect(542, 232, 196, 108), "Tint", pointerof(tint))
+
+  Raygui.label(rect(542, 350, 224, 18), "RAudio Synth Chord (or keys 1-4):")
+  notes.each_with_index do |(label, snd), idx|
+    bx = 542 + (idx % 2) * 116
+    by = 372 + (idx // 2) * 34
+    if Raygui.button(rect(bx, by, 108, 28), label) != 0
+      RAudio.set_sound_pitch(snd, pitch)
+      RAudio.play_sound(snd)
+    end
+  end
+
+  if Raygui.button(rect(542, 438, 224, 18), "Play Full C-Major Chord") != 0
+    notes.each do |(_, snd)|
+      RAudio.set_sound_pitch(snd, pitch)
+      RAudio.play_sound(snd)
+    end
+  end
+
+  Raylib.draw_fps(WIDTH - 92, 16)
+  Raylib.end_drawing
+end
+
+notes.each { |(_, snd)| RAudio.unload_sound(snd) }
+RAudio.close_audio_device
+Raylib.close_window
+puts "Raygui 5.0 Workbench exited cleanly after #{frames} frames."
+`,
+    },
+  },
+  {
+    id: 'raylib_shader_canvas',
+    tier: 'programs',
+    category: 'prog_framebuffer',
+    label: 'Custom GLSL ES Fragment Shader & RenderTexture2D',
+    summary: 'Compiles an in-memory #version 100 GLSL ES crystal-interference fragment shader with live time, mouse, and palette uniforms over a RenderTexture2D.',
+    tags: ['Raylib', 'GLSL', 'shaders', 'WebGL2', 'framebuffer'],
+    framebuffer: true,
+    interactive: true,
+    hasShards: true,
+    features: { framebuffer: true, output: true, network: false, input: false },
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'shard.yml': `name: wavellite_raylib_shader
+version: 0.1.0
+
+dependencies:
+  raylib-cr:
+    github: sol-vin/raylib-cr
+    branch: wasm
+
+wavellite:
+  features:
+    framebuffer: true
+    output: true
+    network: false
+    input: false
+`,
+      'main.cr': `require "raylib-cr"
+
+WIDTH  = 800
+HEIGHT = 480
+
+FRAG_SHADER = <<-GLSL
+#version 100
+precision mediump float;
+
+varying vec2 fragTexCoord;
+varying vec4 fragColor;
+
+uniform float uTime;
+uniform vec2 uResolution;
+uniform vec2 uMouse;
+uniform float uScheme;
+
+void main() {
+  vec2 uv = (fragTexCoord * 2.0 - 1.0);
+  uv.x *= uResolution.x / uResolution.y;
+
+  vec2 m = (uMouse / uResolution) * 2.0 - 1.0;
+  m.x *= uResolution.x / uResolution.y;
+
+  float d = length(uv - m * 0.65);
+  float w1 = sin(uv.x * 4.5 + uTime * 1.6) + cos(uv.y * 4.2 - uTime * 1.3);
+  float w2 = sin(d * 9.0 - uTime * 2.8);
+  float energy = 0.5 + 0.5 * sin(w1 * 1.4 + w2);
+
+  vec3 cA = vec3(0.05, 0.12, 0.22);
+  vec3 cB = vec3(0.14, 0.74, 0.96);
+  vec3 cC = vec3(0.20, 0.86, 0.62);
+  if (uScheme > 1.5) {
+    cA = vec3(0.11, 0.05, 0.19);
+    cB = vec3(0.95, 0.42, 0.48);
+    cC = vec3(0.98, 0.76, 0.22);
+  } else if (uScheme > 0.5) {
+    cA = vec3(0.04, 0.14, 0.12);
+    cB = vec3(0.20, 0.83, 0.60);
+    cC = vec3(0.65, 0.95, 0.42);
+  }
+
+  vec3 col = mix(cA, cB, smoothstep(0.12, 0.82, energy));
+  col = mix(col, cC, smoothstep(0.68, 0.99, energy));
+  col += 0.16 / (0.18 + d * d * 4.0) * cC;
+
+  gl_FragColor = vec4(col, 1.0) * fragColor;
+}
+GLSL
+
+Raylib.init_window(WIDTH, HEIGHT, "Wavellite // Custom GLSL ES Fragment Shader")
+Raylib.set_target_fps(60)
+
+shader = Raylib.load_shader_from_memory(nil, FRAG_SHADER)
+target = Raylib.load_render_texture(WIDTH, HEIGHT)
+
+loc_time = Raylib.get_shader_location(shader, "uTime")
+loc_res = Raylib.get_shader_location(shader, "uResolution")
+loc_mouse = Raylib.get_shader_location(shader, "uMouse")
+loc_scheme = Raylib.get_shader_location(shader, "uScheme")
+
+res = StaticArray[WIDTH.to_f32, HEIGHT.to_f32]
+Raylib.set_shader_value(shader, loc_res, res.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec2.value)
+
+scheme = 0.0_f32
+t = 0.0_f32
+frames = 0
+scheme_names = ["Wavellite Cyan", "Emerald Lattice", "Solar Plasma"]
+
+puts "GLSL ES Fragment Shader ready — Move mouse to bend field, Click or [1-3] to switch palette, [Q] quit."
+
+until Raylib.close_window?
+  break if Raylib.key_pressed?(Raylib::KeyboardKey::Q)
+  t += Raylib.get_frame_time
+  frames += 1
+
+  scheme = 0.0_f32 if Raylib.key_pressed?(Raylib::KeyboardKey::One)
+  scheme = 1.0_f32 if Raylib.key_pressed?(Raylib::KeyboardKey::Two)
+  scheme = 2.0_f32 if Raylib.key_pressed?(Raylib::KeyboardKey::Three)
+  if Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
+    scheme = ((scheme.to_i + 1) % 3).to_f32
+  end
+
+  mp = Raylib.get_mouse_position
+  mouse_u = StaticArray[mp.x, HEIGHT.to_f32 - mp.y]
+
+  Raylib.set_shader_value(shader, loc_time, pointerof(t).as(Void*), Raylib::ShaderUniformDataType::Float.value)
+  Raylib.set_shader_value(shader, loc_mouse, mouse_u.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec2.value)
+  Raylib.set_shader_value(shader, loc_scheme, pointerof(scheme).as(Void*), Raylib::ShaderUniformDataType::Float.value)
+
+  Raylib.begin_texture_mode(target)
+  Raylib.clear_background(Raylib::WHITE)
+  Raylib.draw_rectangle(0, 0, WIDTH, HEIGHT, Raylib::WHITE)
+  Raylib.end_texture_mode
+
+  Raylib.begin_drawing
+  Raylib.clear_background(Raylib::BLACK)
+
+  Raylib.begin_shader_mode(shader)
+  Raylib.draw_texture_rec(
+    target.texture,
+    Raylib::Rectangle.new(x: 0.0_f32, y: 0.0_f32, width: WIDTH.to_f32, height: -HEIGHT.to_f32),
+    Raylib::Vector2.new(x: 0.0_f32, y: 0.0_f32),
+    Raylib::WHITE
+  )
+  Raylib.end_shader_mode
+
+  hud_bg = Raylib::Color.new(r: 12_u8, g: 16_u8, b: 23_u8, a: 205_u8)
+  hud_rim = Raylib::Color.new(r: 56_u8, g: 189_u8, b: 248_u8, a: 180_u8)
+  Raylib.draw_rectangle(14, 14, 460, 62, hud_bg)
+  Raylib.draw_rectangle_lines(14, 14, 460, 62, hud_rim)
+  Raylib.draw_text("GLSL ES #version 100 // Palette: #{scheme_names[scheme.to_i]}", 26, 24, 15, Raylib::RAYWHITE)
+  Raylib.draw_text("Move Mouse: Warp Field  |  Click or [1-3]: Palette  |  [Q]: Quit", 26, 48, 12, Raylib::LIGHTGRAY)
+  Raylib.draw_fps(WIDTH - 92, 18)
+
+  Raylib.end_drawing
+end
+
+Raylib.unload_render_texture(target)
+Raylib.unload_shader(shader)
+Raylib.close_window
+puts "GLSL ES Shader Canvas exited cleanly after #{frames} frames."
+`,
+    },
+  },
+  {
+    id: 'doom_doo_cr',
+    tier: 'programs',
+    category: 'prog_framebuffer',
+    label: 'DOO-CR: Playable Crystal DOOM Engine (D-Shwagginz/doo-cr)',
+    summary: 'Pulls unforked D-Shwagginz/doo-cr + sol-vin/raylib-cr@wasm + shareware DOOM1.WAD from GitHub, compiles pure Crystal DOOM + OPL3 libADLMIDI to WASM, and runs live in the Framebuffer.',
+    tags: ['DOOM', 'doo-cr', 'Raylib', 'framebuffer', 'shards'],
+    framebuffer: true,
+    interactive: true,
+    hasShards: true,
+    features: { framebuffer: true, output: true, network: false, input: false },
+    entry: 'main.cr',
+    stdin: '',
+    files: {
+      'shard.yml': `name: wavellite_doo_cr
+version: 0.1.0
+
+dependencies:
+  raylib-cr:
+    github: sol-vin/raylib-cr
+    branch: wasm
+  doo-cr:
+    github: d-shwagginz/doo-cr
+    branch: master
+
+wavellite:
+  features:
+    framebuffer: true
+    output: true
+    network: false
+    input: false
+  assets:
+    - path: DOOM1.WAD
+      url: https://raw.githubusercontent.com/D-Shwagginz/doo-cr/master/DOOM1.WAD
+`,
+      'config.cfg': `mouse_sensitivity		5
+sfx_volume		8
+music_volume		8
+show_messages		1
+key_right		174
+key_left		172
+key_up		119
+key_down		115
+key_strafeleft		97
+key_straferight		100
+key_fire		157
+key_use		32
+key_strafe		184
+key_speed		182
+use_mouse		1
+mouseb_fire		0
+mouseb_strafe		1
+mouseb_forward		2
+mouse_move		0
+use_joystick		0
+joyb_fire		0
+joyb_strafe		1
+joyb_use		3
+joyb_speed		2
+screenblocks		10
+detaillevel		0
+crosshair		1
+always_run		1
+snd_channels		16
+usegamma		0
+fullscreen		0
+midismoothpan		1
+randompitching		0
+amactivedraw		1
+weaponfirecentered		1
+midibank		16
+`,
+      'main.cr': `# =============================================================================
+# DOO-CR — Pure Crystal DOOM Source Port by Devin Shwagginz (D-Shwagginz/doo-cr)
+# =============================================================================
+# Compiled 100% in-browser to WebAssembly with sol-vin/raylib-cr@wasm,
+# libraylib.a (WebGL2 OffscreenCanvas), RAudio, and libADLMIDI OPL3 FM music!
+#
+# Controls (click the Framebuffer canvas to focus & lock mouse):
+#   [Enter]        Select menu item
+#   [Esc]          Open / close DOOM menu (press Esc inside canvas)
+#   [WASD]         Move forward/back & strafe left/right
+#   [Left / Right] Turn left / right (or move mouse!)
+#   [Ctrl / Click] Fire weapon
+#   [Space]        Use / open door / flip switch
+#   [Tab]          Toggle Automap
+#   [1-7]          Switch weapon
+# =============================================================================
+
+puts "Booting D-Shwagginz/doo-cr inside Wavellite WebAssembly..."
+require "doo-cr"
 `,
     },
   },

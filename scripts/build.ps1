@@ -57,6 +57,7 @@ $env:PATH = ($PathParts -join ";") + ";$env:PATH"
 
 $Emcc = if (Test-Path "$EmsdkDir\upstream\emscripten\emcc.bat") { "$EmsdkDir\upstream\emscripten\emcc.bat" } else { "emcc" }
 $Empp = if (Test-Path "$EmsdkDir\upstream\emscripten\em++.bat") { "$EmsdkDir\upstream\emscripten\em++.bat" } else { "em++" }
+$Emar = if (Test-Path "$EmsdkDir\upstream\emscripten\emar.bat") { "$EmsdkDir\upstream\emscripten\emar.bat" } else { "emar" }
 $Emcmake = if (Test-Path "$EmsdkDir\upstream\emscripten\emcmake.bat") { "$EmsdkDir\upstream\emscripten\emcmake.bat" } else { "emcmake" }
 $Embuilder = if (Test-Path "$EmsdkDir\upstream\emscripten\embuilder.bat") { "$EmsdkDir\upstream\emscripten\embuilder.bat" } else { "embuilder" }
 $EmConfig = if (Test-Path "$EmsdkDir\upstream\emscripten\em-config.bat") { "$EmsdkDir\upstream\emscripten\em-config.bat" } else { "em-config" }
@@ -133,7 +134,7 @@ if (Test-Path "$CachedWasmDeps\libyaml.a") {
   }
   Invoke-NativeChecked {
     & $Emcmake cmake -S "$YamlWork" -B "$YamlBuild" `
-      -DCMAKE_POLICY_VERSION_MINIMUM=3.5 `
+      "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" `
       -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF `
       -DCMAKE_POSITION_INDEPENDENT_CODE=ON `
       "-DCMAKE_C_FLAGS=-fPIC -fwasm-exceptions"
@@ -143,6 +144,123 @@ if (Test-Path "$CachedWasmDeps\libyaml.a") {
   Copy-Item -Force $BuiltYaml "$KitStage\libyaml.a"
   if (Test-Path $CachedWasmDeps) {
     Copy-Item -Force $BuiltYaml "$CachedWasmDeps\libyaml.a"
+  }
+}
+
+# 1b. Cross-compile Raylib 6.0 (`libraylib.a`), Raygui 5.0 (`libraygui.a`), and libADLMIDI (`libADLMIDI.a`)
+$DepsSrcRoot = Join-Path $BuildDir "wasm_deps_src"
+New-Item -ItemType Directory -Force -Path $DepsSrcRoot | Out-Null
+
+$RcoreWvSrc = Join-Path $RepoRoot "c_src\rcore_wavellite.c"
+$RaudioWvSrc = Join-Path $RepoRoot "c_src\raudio_wavellite.c"
+$CachedRaylib = Join-Path $CachedWasmDeps "libraylib.a"
+$RaylibSrc = Join-Path $DepsSrcRoot "raylib"
+
+$NeedRaylibBuild = $Force -or (-not (Test-Path $CachedRaylib)) `
+  -or ((Get-Item $RcoreWvSrc).LastWriteTimeUtc -gt (Get-Item $CachedRaylib).LastWriteTimeUtc) `
+  -or ((Get-Item $RaudioWvSrc).LastWriteTimeUtc -gt (Get-Item $CachedRaylib).LastWriteTimeUtc)
+
+if (-not $NeedRaylibBuild) {
+  Copy-Item -Force $CachedRaylib "$KitStage\libraylib.a"
+} else {
+  Write-Host "[WavelliteBuild] Cross-compiling Raylib 6.0 (Worker OffscreenCanvas WebGL2 + WebAudio) for wasm32-emscripten..."
+  if (-not (Test-Path "$RaylibSrc\src\raylib.h")) {
+    Invoke-NativeChecked { git clone --depth 1 --branch 6.0 https://github.com/raysan5/raylib.git "$RaylibSrc" } "Clone raylib 6.0 failed"
+  }
+  $RaylibObjDir = Join-Path $DepsSrcRoot "raylib-objs"
+  New-Item -ItemType Directory -Force -Path $RaylibObjDir | Out-Null
+  $RaylibUnits = @(
+    @{ Src = $RcoreWvSrc; Obj = "$RaylibObjDir\rcore_wavellite.o" },
+    @{ Src = $RaudioWvSrc; Obj = "$RaylibObjDir\raudio_wavellite.o" },
+    @{ Src = "$RaylibSrc\src\rshapes.c"; Obj = "$RaylibObjDir\rshapes.o" },
+    @{ Src = "$RaylibSrc\src\rtextures.c"; Obj = "$RaylibObjDir\rtextures.o" },
+    @{ Src = "$RaylibSrc\src\rtext.c"; Obj = "$RaylibObjDir\rtext.o" },
+    @{ Src = "$RaylibSrc\src\rmodels.c"; Obj = "$RaylibObjDir\rmodels.o" }
+  )
+  $RaylibObjs = @()
+  foreach ($u in $RaylibUnits) {
+    Invoke-NativeChecked {
+      & $Emcc -Os -fPIC -fwasm-exceptions -ffunction-sections -fdata-sections `
+        -DGRAPHICS_API_OPENGL_ES2 `
+        "-I$RaylibSrc\src" `
+        -c $u.Src -o $u.Obj
+    } "Compiling $($u.Src) failed"
+    $RaylibObjs += $u.Obj
+  }
+  $OutRaylibA = Join-Path $KitStage "libraylib.a"
+  if (Test-Path $OutRaylibA) { Remove-Item -Force $OutRaylibA }
+  Invoke-NativeChecked { & $Emar rcs "$OutRaylibA" @RaylibObjs } "Archiving libraylib.a failed"
+  if (Test-Path $CachedWasmDeps) {
+    Copy-Item -Force $OutRaylibA $CachedRaylib
+  }
+}
+
+$CachedRaygui = Join-Path $CachedWasmDeps "libraygui.a"
+if ((-not $Force) -and (Test-Path $CachedRaygui)) {
+  Copy-Item -Force $CachedRaygui "$KitStage\libraygui.a"
+} else {
+  Write-Host "[WavelliteBuild] Cross-compiling Raygui 5.0 for wasm32-emscripten..."
+  if (-not (Test-Path "$RaylibSrc\src\raylib.h")) {
+    Invoke-NativeChecked { git clone --depth 1 --branch 6.0 https://github.com/raysan5/raylib.git "$RaylibSrc" } "Clone raylib 6.0 failed"
+  }
+  $RayguiSrc = Join-Path $DepsSrcRoot "raygui"
+  if (-not (Test-Path "$RayguiSrc\src\raygui.h")) {
+    Invoke-NativeChecked { git clone --depth 1 --branch 5.0 https://github.com/raysan5/raygui.git "$RayguiSrc" } "Clone raygui 5.0 failed"
+  }
+  $RayguiObjDir = Join-Path $DepsSrcRoot "raygui-objs"
+  New-Item -ItemType Directory -Force -Path $RayguiObjDir | Out-Null
+  $RayguiImplC = Join-Path $RayguiObjDir "raygui_impl.c"
+  "#define RAYGUI_IMPLEMENTATION`n#include `"raygui.h`"`n" | Set-Content -Path $RayguiImplC -Encoding ASCII
+  $RayguiObj = Join-Path $RayguiObjDir "raygui_impl.o"
+  Invoke-NativeChecked {
+    & $Emcc -Os -fPIC -fwasm-exceptions -ffunction-sections -fdata-sections `
+      -Wno-unused-parameter -Wno-unused-variable -Wno-sign-compare `
+      "-I$RaylibSrc\src" "-I$RayguiSrc\src" `
+      -c "$RayguiImplC" -o "$RayguiObj"
+  } "Compiling raygui 5.0 failed"
+  $OutRayguiA = Join-Path $KitStage "libraygui.a"
+  if (Test-Path $OutRayguiA) { Remove-Item -Force $OutRayguiA }
+  Invoke-NativeChecked { & $Emar rcs "$OutRayguiA" "$RayguiObj" } "Archiving libraygui.a failed"
+  if (Test-Path $CachedWasmDeps) {
+    Copy-Item -Force $OutRayguiA $CachedRaygui
+  }
+}
+
+$CachedAdl = Join-Path $CachedWasmDeps "libADLMIDI.a"
+if ((-not $Force) -and (Test-Path $CachedAdl)) {
+  Copy-Item -Force $CachedAdl "$KitStage\libADLMIDI.a"
+} else {
+  Write-Host "[WavelliteBuild] Cross-compiling libADLMIDI for wasm32-emscripten..."
+  $AdlSrc = Join-Path $DepsSrcRoot "libADLMIDI"
+  $AdlBuild = Join-Path $DepsSrcRoot "libADLMIDI-build"
+  if (-not (Test-Path "$AdlSrc\CMakeLists.txt")) {
+    Invoke-NativeChecked { git clone --depth 1 https://github.com/Wohlstand/libADLMIDI.git "$AdlSrc" } "Clone libADLMIDI failed"
+  }
+  Invoke-NativeChecked {
+    & $Emcmake cmake -G Ninja -S "$AdlSrc" -B "$AdlBuild" `
+      "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" `
+      -DCMAKE_BUILD_TYPE=Release `
+      -DlibADLMIDI_STATIC=ON `
+      -DlibADLMIDI_SHARED=OFF `
+      -DWITH_MIDI_SEQUENCER=ON `
+      -DWITH_EMBEDDED_BANKS=ON `
+      -DUSE_DOSBOX_EMULATOR=ON `
+      -DUSE_NUKED_EMULATOR=ON `
+      -DUSE_OPAL_EMULATOR=OFF `
+      -DUSE_JAVA_EMULATOR=OFF `
+      -DUSE_ESFMU_EMULATOR=OFF `
+      -DUSE_MAME_EMULATOR=OFF `
+      -DUSE_YMFM_EMULATOR=OFF `
+      -DCMAKE_POSITION_INDEPENDENT_CODE=ON `
+      "-DCMAKE_C_FLAGS=-Os -fPIC -fwasm-exceptions -ffunction-sections -fdata-sections" `
+      "-DCMAKE_CXX_FLAGS=-Os -fPIC -fwasm-exceptions -ffunction-sections -fdata-sections"
+    cmake --build "$AdlBuild" --config Release -j $Jobs
+  } "Build libADLMIDI failed"
+  $BuiltAdl = (Get-ChildItem "$AdlBuild" -Recurse -Filter "libADLMIDI*.a" | Select-Object -First 1).FullName
+  if (-not $BuiltAdl) { throw "libADLMIDI.a not produced in $AdlBuild" }
+  Copy-Item -Force $BuiltAdl "$KitStage\libADLMIDI.a"
+  if (Test-Path $CachedWasmDeps) {
+    Copy-Item -Force $BuiltAdl $CachedAdl
   }
 }
 
@@ -351,13 +469,17 @@ if ($Force -or (-not (Test-Path $RunnerOutWasm)) -or ((Get-Item $RunnerSrc).Last
         -sINVOKE_RUN=0 `
         -sNO_EXIT_RUNTIME=1 `
         -sALLOW_MEMORY_GROWTH=1 `
-        -sINITIAL_MEMORY=33554432 `
+        -sINITIAL_MEMORY=67108864 `
         -sMAXIMUM_MEMORY=1073741824 `
         -sSTACK_SIZE=8388608 `
         -sFILESYSTEM=1 `
         -sFORCE_FILESYSTEM=1 `
-        "-sEXPORTED_FUNCTIONS=_wavellite_flush_stdio,_wavellite_stack_base,_wavellite_stack_end,_wavellite_pty_set_mode,_wavellite_pty_get_mode,_wavellite_pty_read,_wavellite_pty_has_ready,_wavellite_wait_ms,_wavellite_net_notify_port,_wavellite_net_poll_packet,_wavellite_net_ui_send,_wavellite_net_ui_close,_wavellite_http_fetch,_wavellite_ws_connect,_wavellite_ws_send,_wavellite_ws_close,_malloc,_free" `
-        "-sEXPORTED_RUNTIME_METHODS=FS,LDSO,loadDynamicLibrary,UTF8ToString,stringToUTF8,lengthBytesUTF8,stackSave,stackRestore,stackAlloc,HEAP8,HEAPU8,HEAP32,HEAPU32,wasmMemory" `
+        -sMIN_WEBGL_VERSION=2 `
+        -sMAX_WEBGL_VERSION=2 `
+        -sOFFSCREENCANVAS_SUPPORT=1 `
+        -lGL `
+        "-sEXPORTED_FUNCTIONS=_wavellite_flush_stdio,_wavellite_stack_base,_wavellite_stack_end,_wavellite_pty_set_mode,_wavellite_pty_get_mode,_wavellite_pty_read,_wavellite_pty_has_ready,_wavellite_wait_ms,_wavellite_net_notify_port,_wavellite_net_poll_packet,_wavellite_net_ui_send,_wavellite_net_ui_close,_wavellite_http_fetch,_wavellite_ws_connect,_wavellite_ws_send,_wavellite_ws_close,_wavellite_fb_init,_wavellite_fb_close,_wavellite_fb_set_title,_wavellite_fb_set_size,_wavellite_fb_set_cursor_state,_wavellite_fb_set_clipboard,_wavellite_fb_get_clipboard,_wavellite_fb_present,_wavellite_fb_poll_input,_wavellite_audio_init,_wavellite_audio_close,_wavellite_audio_queued_frames,_wavellite_audio_push_pcm,_wavellite_gl_keepalive_probe,_malloc,_free" `
+        "-sEXPORTED_RUNTIME_METHODS=FS,GL,LDSO,loadDynamicLibrary,UTF8ToString,stringToUTF8,lengthBytesUTF8,stackSave,stackRestore,stackAlloc,HEAP8,HEAPU8,HEAP32,HEAPU32,wasmMemory" `
         -o "$RunnerOutJs"
     } "Building wavellite_runner failed"
   } finally {

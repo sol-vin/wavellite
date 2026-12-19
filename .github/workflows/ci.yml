@@ -165,7 +165,7 @@ jobs:
           path: |
             ~/.cache/wavellite/llvm-24-emscripten
             ~/.cache/wavellite/wasm-deps
-          key: wavellite-llvm24-emsdk-${{ runner.os }}-${{ steps.meta.outputs.emsdk_version }}-v2
+          key: wavellite-llvm24-emsdk-${{ runner.os }}-${{ steps.meta.outputs.emsdk_version }}-v3
           restore-keys: |
             wavellite-llvm24-emsdk-${{ runner.os }}-
 
@@ -258,6 +258,8 @@ jobs:
         run: node --expose-gc ./spec/wasm_pipeline_spec.mjs
 
       - name: Run Headless Chrome Real-Browser E2E Static Site Spec
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: node ./spec/e2e_browser_spec.mjs
 

@@ -149,7 +149,11 @@ WebAssembly.instantiate = function (source, imports) {
     try {
       const inst = res && res.instance ? res.instance : res;
       if (inst && inst.exports && inst.exports.memory && inst.exports.memory.buffer) {
-        if (inst.exports.memory.buffer.byteLength >= 64 * 1024 * 1024) {
+        if (
+          inst.exports._wavellite_compiler_wasm_build ||
+          inst.exports.wavellite_compiler_wasm_build ||
+          inst.exports.memory.buffer.byteLength >= 128 * 1024 * 1024
+        ) {
           activeCompilerWasmMemory = inst.exports.memory;
         }
       }
@@ -327,10 +331,57 @@ async function main() {
     if (asyncify) {
       binaryen.clearPassArguments();
       binaryen.setDebugInfo(!release);
-      binaryen.setPassArgument('asyncify-ignore-imports', '1');
-      binaryen.setPassArgument('asyncify-removelist', '__crystal_wasm_fiber_trampoline,GC_*,platform_get_mem');
       const bMod = binaryen.readBinary(userWasm);
-      const passes = ['spill-pointers', 'asyncify'];
+      const candidatePrefixes = ['GC_', '_Z', 'adl_', 'OPL3_', 'ma_', 'drwav_', 'drmp3_', 'drflac_', 'stb_vorbis_', 'stbi_', 'jar_', 'qoa', 'rl', 'Gui'];
+      const candidateExact = ['__crystal_wasm_fiber_trampoline', 'platform_get_mem', '__crystal_once'];
+      const matched = new Set();
+      let needsFpCastEmu = false;
+      let hasHugeLocalFn = false;
+      const nFns = typeof bMod.getNumFunctions === 'function' ? bMod.getNumFunctions() : 0;
+      const canPerFnPass = typeof bMod.runPassesOnFunction === 'function';
+      for (let fi = 0; fi < nFns; fi++) {
+        const fnRef = bMod.getFunctionByIndex(fi);
+        const info = binaryen.getFunctionInfo(fnRef) || {};
+        if (info.body && ((info.vars && info.vars.length) || 0) > 4000) {
+          hasHugeLocalFn = true;
+        }
+        const fnName = info.name || '';
+        if (!needsFpCastEmu && (fnName.includes('CDoom::Actionf') || fnName.includes('Doocr::'))) {
+          needsFpCastEmu = true;
+        }
+        for (const ex of candidateExact) if (fnName === ex) matched.add(ex);
+        for (const pr of candidatePrefixes) if (fnName.startsWith(pr)) matched.add(pr + '*');
+        if (fnName.startsWith('~')) {
+          if (fnName.endsWith(':init')) matched.add('~*:init');
+          else if (fnName.endsWith(':const_init')) matched.add('~*:const_init');
+          else if (fnName.endsWith(':read')) matched.add('~*:read');
+          else if (fnName.endsWith(':const_read')) matched.add('~*:const_read');
+        }
+        if (
+          fnName.startsWith('__crystal_raise') ||
+          fnName.includes('wait_writable') ||
+          fnName.includes('print_exception')
+        ) {
+          matched.add(fnName);
+        }
+      }
+      if (hasHugeLocalFn && canPerFnPass) {
+        for (let fi = 0; fi < nFns; fi++) {
+          const fnRef = bMod.getFunctionByIndex(fi);
+          const info = binaryen.getFunctionInfo(fnRef) || {};
+          if (info.body && ((info.vars && info.vars.length) || 0) <= 4000) {
+            bMod.runPassesOnFunction(fnRef, ['spill-pointers']);
+          }
+        }
+      }
+      binaryen.setPassArgument('asyncify-ignore-imports', '1');
+      if (matched.size > 0) {
+        binaryen.setPassArgument('asyncify-removelist', Array.from(matched).join(','));
+      }
+      const passes = [];
+      if (!(hasHugeLocalFn && canPerFnPass)) passes.push('spill-pointers');
+      if (needsFpCastEmu) passes.push('fpcast-emu');
+      passes.push('asyncify');
       if (release) passes.push('strip-debug', 'strip-producers');
       bMod.runPasses(passes);
       userWasm = bMod.emitBinary();
@@ -753,14 +804,138 @@ async function main() {
   assert.equal(httpRes.exitCode, 0, 'HTTP/WS stderr: ' + httpRes.stderr);
   assert.equal(httpRes.stdout.trim(), 'HTTP=200:{"status":"ok","path":"/mineral"}|WS_OK:opal');
   console.log('        HTTP::Server + HTTP::Client + HTTP::WebSocket OK.');
+
+  // 10b. Raylib 6.0 / Raygui 5.0 / ADLMIDI Link Kit + Crystal::ABI::Wasm32 Struct Returns + ExecutionContext + Macro `date`
+  console.log('[10b/11] Testing Raylib/Raygui/ADLMIDI link kit, Wasm32 struct-return ABI, ExecutionContext, and Macro `date`...');
+  for (const libName of ['libraylib.a', 'libraygui.a', 'libADLMIDI.a']) {
+    const st = cFS.stat('/web_link_kit/' + libName);
+    assert.ok(st && st.size > 1024, `Expected /web_link_kit/${libName} to be extracted and non-empty`);
+  }
+  const rayAbiRes = await compileAndRun({
+    'main.cr': `
+      BUILD_STAMP = {{ "#{ \`date -u +"%Y-%m-%d UTC"\`.strip }" }}
+
+      lib LibRayAbiProbe
+        struct Vector2
+          x : Float32
+          y : Float32
+        end
+        struct Color
+          r : UInt8
+          g : UInt8
+          b : UInt8
+          a : UInt8
+        end
+        struct Rectangle
+          x : Float32
+          y : Float32
+          width : Float32
+          height : Float32
+        end
+
+        fun vector2_add = Vector2Add(v1 : Vector2, v2 : Vector2) : Vector2
+        fun color_from_hsv = ColorFromHSV(hue : Float32, saturation : Float32, value : Float32) : Color
+        fun check_collision_circle_rec = CheckCollisionCircleRec(center : Vector2, radius : Float32, rec : Rectangle) : Bool
+      end
+
+      lib LibAdlProbe
+        fun adl_linkedLibraryVersion : LibC::Char*
+        fun adl_init(sample_rate : LibC::Long) : Void*
+        fun adl_setNumChips(dev : Void*, n : LibC::Int) : LibC::Int
+        fun adl_setBank(dev : Void*, bank : LibC::Int) : LibC::Int
+        fun adl_reset(dev : Void*) : Void
+        fun adl_rt_resetState(dev : Void*) : Void
+        fun adl_rt_patchChange(dev : Void*, ch : UInt8, patch : UInt8) : Void
+        fun adl_rt_noteOn(dev : Void*, ch : UInt8, note : UInt8, vel : UInt8) : LibC::Int
+        fun adl_generate(dev : Void*, count : LibC::Int, out : Int16*) : LibC::Int
+        fun adl_close(dev : Void*) : Void
+      end
+
+      Fiber::ExecutionContext.default.resize(1)
+      ch = Channel(Int32).new(1)
+      iso = Fiber::ExecutionContext::Isolated.new("doom-io-probe") do
+        sleep 1.millisecond
+        ch.send(77)
+      end
+      iso_val = ch.receive
+      iso.wait
+
+      v = LibRayAbiProbe.vector2_add(
+        LibRayAbiProbe::Vector2.new(x: 12.5_f32, y: -3.5_f32),
+        LibRayAbiProbe::Vector2.new(x: 7.5_f32, y: 13.5_f32)
+      )
+      c = LibRayAbiProbe.color_from_hsv(120.0_f32, 1.0_f32, 1.0_f32)
+      hit = LibRayAbiProbe.check_collision_circle_rec(
+        v,
+        5.0_f32,
+        LibRayAbiProbe::Rectangle.new(x: 18.0_f32, y: 8.0_f32, width: 10.0_f32, height: 10.0_f32)
+      )
+
+      adl_ver = String.new(LibAdlProbe.adl_linkedLibraryVersion)
+      dev = LibAdlProbe.adl_init(44100)
+      LibAdlProbe.adl_setNumChips(dev, 2)
+      LibAdlProbe.adl_setBank(dev, 0)
+      LibAdlProbe.adl_rt_resetState(dev)
+      LibAdlProbe.adl_rt_noteOn(dev, 0_u8, 60_u8, 127_u8)
+      pcm = Slice(Int16).new(4096, 0_i16)
+      gen = LibAdlProbe.adl_generate(dev, pcm.size, pcm.to_unsafe)
+      peak = pcm.max_of(&.abs)
+      LibAdlProbe.adl_close(dev)
+
+      require "digest/sha256"
+      require "digest/sha512"
+      require "digest/sha1"
+      require "digest/md5"
+
+      MAIN_THREAD_REF = Thread.current
+      class Fiber::ExecutionContext::Monitor
+        private def transfer_schedulers_blocked_on_syscall : Nil
+          ExecutionContext.each do |ec|
+            ec.each_scheduler do |sched|
+              next if sched.thread == MAIN_THREAD_REF
+              next unless sched.detach_syscall?
+              @busy = true
+              pool = ExecutionContext.thread_pool
+              pool.detach(sched.thread)
+              pool.checkout(sched)
+            end
+          end
+        end
+      end
+
+      lib LibCSchedProbe
+        fun sched_yield : Int32
+      end
+
+      eager_iso = 0
+      iso_ctx = Fiber::ExecutionContext::Isolated.new("eager-probe") do
+        eager_iso = 99
+      end
+      # Verify Isolated.new eagerly ran its startup slice before an empty spin check!
+      eager_ok = (eager_iso == 99)
+      iso_ctx.wait
+      LibCSchedProbe.sched_yield
+
+      sha256_ok = Digest::SHA256.hexdigest("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+      sha512_ok = Digest::SHA512.hexdigest("abc").starts_with?("ddaf35a193617abacc417349ae204131")
+      sha1_ok = Digest::SHA1.hexdigest("abc") == "a9993e364706816aba3e25717850c26c9cd0d89d"
+      md5_ok = Digest::MD5.hexdigest("abc") == "900150983cd24fb0d6963f7d28e17f72"
+
+      puts "STAMP=#{BUILD_STAMP.ends_with?("UTC")}|VEC=#{v.x.to_i},#{v.y.to_i}|HSV=#{c.r},#{c.g},#{c.b},#{c.a}|HIT=#{hit}|ISO=#{iso_val}:#{eager_ok}|DIGEST=#{sha256_ok && sha512_ok && sha1_ok && md5_ok}|ADL=#{!adl_ver.empty?}:#{gen}:#{peak > 0}"
+    `,
+  });
+  assert.equal(rayAbiRes.buildRc, 0, 'Raylib/ADLMIDI ABI build failed: ' + JSON.stringify(rayAbiRes.diags));
+  assert.equal(rayAbiRes.exitCode, 0, 'Raylib/ADLMIDI ABI stderr: ' + rayAbiRes.stderr);
+  assert.equal(rayAbiRes.stdout.trim(), 'STAMP=true|VEC=20,10|HSV=0,255,0,255|HIT=true|ISO=77:true|DIGEST=true|ADL=true:4096:true');
+  console.log('        Raylib 6.0 + ADLMIDI OPL3 + Wasm32 Struct-Return ABI + doo-cr v0.2.0 Shims + Pure-Crystal Digests OK.');
   }
 
   // 11. Compile & Execute EVERY Deterministic Built-In Example in `web/js/examples.js`!
   const tierIds = new Set(EXAMPLE_TIERS.map((t) => t.id));
   const catMap = new Map(EXAMPLE_CATEGORIES.map((c) => [c.id, c]));
   assert.equal(EXAMPLE_TIERS.length, 4, 'Expected 4 example tiers (basic, advanced, macros_dsl, programs)');
-  assert.equal(EXAMPLE_CATEGORIES.length, 15, 'Expected 15 example categories');
-  assert.equal(EXAMPLES.length, 80, `Expected 80 examples, got ${EXAMPLES.length}`);
+  assert.equal(EXAMPLE_CATEGORIES.length, 16, 'Expected 16 example categories');
+  assert.equal(EXAMPLES.length, 86, `Expected 86 examples, got ${EXAMPLES.length}`);
   for (const cat of EXAMPLE_CATEGORIES) {
     assert.ok(tierIds.has(cat.tier), `Category '${cat.id}' has unknown tier '${cat.tier}'`);
   }
