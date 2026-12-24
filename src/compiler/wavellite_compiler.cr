@@ -13,66 +13,6 @@ require "file_utils"
 require "ecr/processor"
 require "compiler/requires"
 
-# Enforce Clang's exact WebAssembly C ABI (`WebAssemblyABIInfo`):
-# - Multi-element aggregates use `StructRet` (`sret`) for returns and `ByVal` for arguments
-# - Single-scalar structs / 1-element arrays unwrap directly to their scalar type
-# - `i1` (`Bool`) uses `ZExt`
-class Crystal::ABI::Wasm32 < Crystal::ABI
-  private def single_scalar_element(type : LLVM::Type) : LLVM::Type?
-    case type.kind
-    when .struct?
-      found : LLVM::Type? = nil
-      type.struct_element_types.each do |elem|
-        next if size(elem) == 0
-        return nil if found
-        found = elem
-      end
-      found ? single_scalar_element(found) : nil
-    when .array?
-      return nil unless type.array_size == 1
-      elem = type.element_type
-      return nil if size(elem) == 0
-      single_scalar_element(elem)
-    else
-      type
-    end
-  end
-
-  private def compute_return_type(rty, ret_def, context)
-    if !ret_def
-      ArgType.direct(context.void)
-    elsif aggregate?(rty)
-      if size(rty) == 0
-        ArgType.direct(context.void)
-      elsif scalar = single_scalar_element(rty)
-        attr = scalar == context.int1 ? LLVM::Attribute::ZExt : nil
-        ArgType.direct(rty, cast: scalar, attr: attr)
-      else
-        ArgType.indirect(rty, LLVM::Attribute::StructRet)
-      end
-    else
-      non_struct(rty, context)
-    end
-  end
-
-  private def compute_arg_types(atys, context)
-    atys.map do |t|
-      if aggregate?(t)
-        if size(t) == 0
-          ArgType.ignore(t)
-        elsif scalar = single_scalar_element(t)
-          attr = scalar == context.int1 ? LLVM::Attribute::ZExt : nil
-          ArgType.direct(t, cast: scalar, attr: attr)
-        else
-          ArgType.indirect(t, LLVM::Attribute::ByVal)
-        end
-      else
-        non_struct(t, context)
-      end
-    end
-  end
-end
-
 struct Exception::CallStack
   def self.setup_crash_handler : Nil
   end

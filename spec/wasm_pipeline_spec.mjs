@@ -336,15 +336,10 @@ async function main() {
       const candidateExact = ['__crystal_wasm_fiber_trampoline', 'platform_get_mem', '__crystal_once'];
       const matched = new Set();
       let needsFpCastEmu = false;
-      let hasHugeLocalFn = false;
       const nFns = typeof bMod.getNumFunctions === 'function' ? bMod.getNumFunctions() : 0;
-      const canPerFnPass = typeof bMod.runPassesOnFunction === 'function';
       for (let fi = 0; fi < nFns; fi++) {
         const fnRef = bMod.getFunctionByIndex(fi);
         const info = binaryen.getFunctionInfo(fnRef) || {};
-        if (info.body && ((info.vars && info.vars.length) || 0) > 4000) {
-          hasHugeLocalFn = true;
-        }
         const fnName = info.name || '';
         if (!needsFpCastEmu && (fnName.includes('CDoom::Actionf') || fnName.includes('Doocr::'))) {
           needsFpCastEmu = true;
@@ -365,21 +360,11 @@ async function main() {
           matched.add(fnName);
         }
       }
-      if (hasHugeLocalFn && canPerFnPass) {
-        for (let fi = 0; fi < nFns; fi++) {
-          const fnRef = bMod.getFunctionByIndex(fi);
-          const info = binaryen.getFunctionInfo(fnRef) || {};
-          if (info.body && ((info.vars && info.vars.length) || 0) <= 4000) {
-            bMod.runPassesOnFunction(fnRef, ['spill-pointers']);
-          }
-        }
-      }
       binaryen.setPassArgument('asyncify-ignore-imports', '1');
       if (matched.size > 0) {
         binaryen.setPassArgument('asyncify-removelist', Array.from(matched).join(','));
       }
       const passes = [];
-      if (!(hasHugeLocalFn && canPerFnPass)) passes.push('spill-pointers');
       if (needsFpCastEmu) passes.push('fpcast-emu');
       passes.push('asyncify');
       if (release) passes.push('strip-debug', 'strip-producers');
@@ -616,7 +601,42 @@ async function main() {
   assert.equal(res1.buildRc, 0, 'Multi-file build failed: ' + JSON.stringify(res1.diags));
   assert.equal(res1.exitCode, 0);
   assert.equal(res1.stdout.trim(), 'Total=5000 First=item_0 Last=item_4999');
-  console.log(`       Multi-file + Boehm GC DSO roots OK (${res1.stagesCount} compiler progress events).`);
+
+  // 3b. Crystal::WasmGC LLVM root spilling under -O3 release WITHOUT Binaryen (asyncify: false)
+  // Proves disguised MixedUnionType (Int64 | String, Int32 | Array(String)) SSA roots survive GC.collect!
+  const wasmGcRes = await compileAndRun(
+    {
+      'main.cr': `
+        @[NoInline]
+        def make_mixed_union(i : Int32) : Int64 | String
+          i.even? ? "mineral_union_payload_#{i}_#{"x" * 48}" : i.to_i64
+        end
+
+        @[NoInline]
+        def churn_gc_heap : Nil
+          4000.times { |k| Bytes.new(128, (k & 0xff).to_u8) }
+          GC.collect
+        end
+
+        @[NoInline]
+        def verify_union_roots : String
+          u1 = make_mixed_union(42)
+          u2 : Int32 | Array(String) = ["wavellite_gc_a_#{10 + 1}", "wavellite_gc_b_#{20 + 2}"]
+          churn_gc_heap
+          s1 = u1.is_a?(String) ? u1[0, 24] : "bad"
+          s2 = u2.is_a?(Array(String)) ? u2.join("+") : "bad"
+          "#{s1}|#{s2}"
+        end
+
+        puts verify_union_roots
+      `,
+    },
+    { release: true, asyncify: false }
+  );
+  assert.equal(wasmGcRes.buildRc, 0, 'WasmGC release build failed: ' + JSON.stringify(wasmGcRes.diags));
+  assert.equal(wasmGcRes.exitCode, 0, 'WasmGC release stderr: ' + wasmGcRes.stderr);
+  assert.equal(wasmGcRes.stdout.trim(), 'mineral_union_payload_42|wavellite_gc_a_11+wavellite_gc_b_22');
+  console.log(`       Multi-file + Crystal::WasmGC -O3 MixedUnionType roots (zero Binaryen) OK (${res1.stagesCount} compiler progress events).`);
 
   // 4. JSON + PCRE2 Regex + Virtual FS + Gzip + STDIN
   console.log('[4/10] Compiling & running JSON + PCRE2 Regex + Gzip VFS + STDIN...');
@@ -686,32 +706,51 @@ async function main() {
   shouldCancel = false;
   console.log('       Diagnostics & cancellation OK.');
 
-  // 7. Cooperative Fibers (`spawn` + `Channel` + `sleep` + `Fiber.yield` + Boehm GC)
-  console.log('[7/10] Testing Cooperative Fibers (`spawn`, `Channel`, `sleep`, `GC.collect`)...');
-  const fiberRes = await compileAndRun({
-    'main.cr': `
-      ch = Channel(Int32).new(4)
-      4.times do |idx|
-        spawn do
-          acc = 0
-          (1..10).each do |n|
-            acc += (idx + 1) * n
-            Fiber.yield
+  // 7. Cooperative Fibers (`spawn` + `Channel` + `sleep` + `Fiber.yield` + `rescue`/`ensure` WASM EH + Boehm GC)
+  console.log('[7/10] Testing Cooperative Fibers (`spawn`, `Channel`, `sleep`, `rescue`/`ensure` yields, `GC.collect`)...');
+  const fiberRes = await compileAndRun(
+    {
+      'main.cr': `
+        class RecoverableFiberError < Exception; end
+
+        ch = Channel(Int32).new(4)
+        events = Channel(String).new(8)
+        4.times do |idx|
+          spawn do
+            acc = 0
+            begin
+              (1..10).each do |n|
+                acc += (idx + 1) * n
+                Fiber.yield
+              end
+              raise RecoverableFiberError.new("yield-in-rescue-#{idx}") if idx.even?
+            rescue ex : RecoverableFiberError
+              Fiber.yield
+              sleep 2.milliseconds
+              events.send(ex.message.not_nil!)
+            ensure
+              Fiber.yield
+              GC.collect
+              events.send("ensure-#{idx}")
+            end
+            ch.send(acc)
           end
-          sleep 3.milliseconds
-          GC.collect
-          ch.send(acc)
         end
-      end
-      total = 0
-      4.times { total += ch.receive }
-      puts "FIBERS_SUM=#{total}"
-    `,
-  });
+        total = 0
+        4.times { total += ch.receive }
+        ev_list = Array(String).new(6) { events.receive }.sort!
+        puts "FIBERS_SUM=#{total}|EH=#{ev_list.join(",")}"
+      `,
+    },
+    { release: true }
+  );
   assert.equal(fiberRes.buildRc, 0, 'Fiber build failed: ' + JSON.stringify(fiberRes.diags));
   assert.equal(fiberRes.exitCode, 0, 'Fiber run stderr: ' + fiberRes.stderr);
-  assert.equal(fiberRes.stdout.trim(), 'FIBERS_SUM=550');
-  console.log('       Cooperative Fibers + Binaryen Asyncify OK.');
+  assert.equal(
+    fiberRes.stdout.trim(),
+    'FIBERS_SUM=550|EH=ensure-0,ensure-1,ensure-2,ensure-3,yield-in-rescue-0,yield-in-rescue-2'
+  );
+  console.log('       Cooperative Fibers + WASM EH rescue/ensure yields + Binaryen Asyncify (-O3) OK.');
 
   // 8. Virtual PTY (`tty?`, `STDIN.raw`, Opal 64-bit `ioctl(TIOCGWINSZ)` & `poll`)
   console.log('[8/10] Testing Virtual PTY (`tty?`, `STDIN.raw`, Opal 64-bit `ioctl` & `poll`)...');

@@ -1,7 +1,7 @@
 // Bundles all zero-CDN static frontend vendor modules for Wavellite:
 //   1. `web/vendor/codemirror.bundle.js` (CodeMirror 6 + Crystal + YAML + Lint)
 //   2. `web/vendor/xterm.bundle.js` + `web/vendor/xterm.css` (xterm.js + Fit + WebLinks)
-//   3. `web/vendor/binaryen.js` (Binaryen WASM optimizer for --spill-pointers & --asyncify)
+//   3. `web/vendor/binaryen.js` (Binaryen WASM optimizer for --fpcast-emu & --asyncify)
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

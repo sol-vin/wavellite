@@ -2,13 +2,17 @@ param(
   [string]$EmsdkDir = $(if ($env:EMSDK) { $env:EMSDK } else { "C:\SolVinCache\tools\emsdk" }),
   [string]$LlvmSrc = $(if ($env:WAVELLITE_LLVM24_SRC) { $env:WAVELLITE_LLVM24_SRC } else { "C:\SolVinCache\tools\llvm-24-src" }),
   [string]$LlvmEmscriptenBuild = $(if ($env:WAVELLITE_LLVM_EMSCRIPTEN_BUILD) { $env:WAVELLITE_LLVM_EMSCRIPTEN_BUILD } else { "C:\SolVinCache\tools\llvm-24-emscripten" }),
-  [string]$CrystalRepo = $(if ($env:WAVELLITE_CRYSTAL_SRC_REPO) { $env:WAVELLITE_CRYSTAL_SRC_REPO } else { "C:\Users\sol.vin\github\crystal" }),
+  [string]$CrystalRepo = $(if ($env:WAVELLITE_CRYSTAL_SRC_REPO) { $env:WAVELLITE_CRYSTAL_SRC_REPO } else { "" }),
   [switch]$Force,
   [int]$Jobs = 8
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path "$PSScriptRoot\..").Path
+if (-not $CrystalRepo) {
+  $SiblingCrystal = Join-Path (Split-Path $RepoRoot -Parent) "crystal"
+  $CrystalRepo = if (Test-Path $SiblingCrystal) { (Resolve-Path $SiblingCrystal).Path } else { "Z:\crystal" }
+}
 $BuildDir = Join-Path $RepoRoot "build"
 $DistDir = Join-Path $RepoRoot "dist"
 $DistWasmDir = Join-Path $DistDir "wasm"
@@ -282,11 +286,12 @@ if (-not ((Test-Path "$LlvmEmscriptenBuild\lib\libLLVMCore.a") -and (Test-Path "
 }
 
 # 3. Pack Crystal Standard Library VFS -> build/stdlib_vfs_blob.o
+$CrystalBinMtime = (Get-Item $CrystalBin).LastWriteTimeUtc
 $PackVfsScript = Join-Path $RepoRoot "scripts\pack_stdlib_vfs.cr"
 $StdlibBlobC = Join-Path $BuildDir "stdlib_vfs_blob.c"
 $StdlibZip = Join-Path $BuildDir "stdlib_vfs.zip"
 $StdlibObj = Join-Path $BuildDir "stdlib_vfs_blob.o"
-if ($Force -or (-not (Test-Path $StdlibObj)) -or ((Get-Item $PackVfsScript).LastWriteTimeUtc -gt (Get-Item $StdlibObj).LastWriteTimeUtc)) {
+if ($Force -or (-not (Test-Path $StdlibObj)) -or ((Get-Item $PackVfsScript).LastWriteTimeUtc -gt (Get-Item $StdlibObj).LastWriteTimeUtc) -or ($CrystalBinMtime -gt (Get-Item $StdlibObj).LastWriteTimeUtc)) {
   Write-Host "[WavelliteBuild] Packing Crystal stdlib VFS from $CrystalRepo\src..."
   $env:CRYSTAL_PATH = "$CrystalRepo\src"
   Invoke-NativeChecked {
@@ -314,7 +319,14 @@ if ($Force -or (-not (Test-Path $LldBridgeObj)) -or ((Get-Item $LldBridgeSrc).La
 # 5. Cross-compile src/compiler/wavellite_compiler.cr -> build/wavellite_compiler.o
 $CompilerSrc = Join-Path $RepoRoot "src\compiler\wavellite_compiler.cr"
 $CompilerObj = Join-Path $BuildDir "wavellite_compiler.o"
-if ($Force -or (-not (Test-Path $CompilerObj)) -or ((Get-Item $CompilerSrc).LastWriteTimeUtc -gt (Get-Item $CompilerObj).LastWriteTimeUtc)) {
+$CompilerCacheDir = Join-Path $BuildDir "crystal_cache_compiler"
+$ToolchainUpdated = (Test-Path $CompilerObj) -and ($CrystalBinMtime -gt (Get-Item $CompilerObj).LastWriteTimeUtc)
+if ($Force -or $ToolchainUpdated) {
+  if (Test-Path $CompilerCacheDir) {
+    Remove-Item -Recurse -Force $CompilerCacheDir
+  }
+}
+if ($Force -or (-not (Test-Path $CompilerObj)) -or ((Get-Item $CompilerSrc).LastWriteTimeUtc -gt (Get-Item $CompilerObj).LastWriteTimeUtc) -or $ToolchainUpdated) {
   $CompilerCPath = "$CrystalRepo\src"
   if ((Test-Path "$CrystalRepo\lib\markd") -and (Test-Path "$CrystalRepo\lib\sanitize")) {
     $CompilerCPath = "$CrystalRepo\lib;$CompilerCPath"
@@ -394,6 +406,7 @@ if ($NeedCompilerLink) {
     "-sASSERTIONS=0",
     "--profiling-funcs",
     "-fwasm-exceptions",
+    "-sWASM_LEGACY_EXCEPTIONS=1",
     "-sENVIRONMENT=worker,node",
     "-sMODULARIZE=1",
     "-sEXPORT_NAME=WavelliteCompilerModule",
@@ -407,7 +420,7 @@ if ($NeedCompilerLink) {
     "-sFILESYSTEM=1",
     "-sFORCE_FILESYSTEM=1",
     "-sERROR_ON_UNDEFINED_SYMBOLS=0",
-    "-sBINARYEN_EXTRA_PASSES=--spill-pointers,--strip-debug,--strip-producers",
+    "-sBINARYEN_EXTRA_PASSES=--strip-debug,--strip-producers",
     "-sEXPORTED_FUNCTIONS=_wavellite_compiler_wasm_init,_wavellite_compiler_wasm_build,_wavellite_compiler_wasm_format,_wavellite_compiler_version,_wavellite_lld_link,_malloc,_free",
     "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS,UTF8ToString,stringToUTF8,lengthBytesUTF8",
     "-Wl,--gc-sections",
@@ -422,7 +435,7 @@ if ($NeedCompilerLink) {
   )
   ($RspItems -join "`n") | Set-Content -Path $LinkRsp -Encoding ASCII
 
-  Write-Host "[WavelliteBuild] Linking wavellite_compiler.js + wavellite_compiler.wasm (--spill-pointers)..."
+  Write-Host "[WavelliteBuild] Linking wavellite_compiler.js + wavellite_compiler.wasm (Crystal::WasmGC + --strip-debug)..."
   Invoke-NativeChecked { & $Empp "@$LinkRsp" } "Linking wavellite_compiler failed"
 
   $RawBytes = (Get-Item $CompilerRawWasm).Length
@@ -474,6 +487,7 @@ if ($Force -or (-not (Test-Path $RunnerOutWasm)) -or ((Get-Item $RunnerSrc).Last
         -O2 `
         -sASSERTIONS=0 `
         -fwasm-exceptions `
+        -sWASM_LEGACY_EXCEPTIONS=1 `
         -sMAIN_MODULE=1 `
         "-sENVIRONMENT=worker,node" `
         -sMODULARIZE=1 `

@@ -329,8 +329,8 @@ mapfile -t LLVM_ARCHIVES < <(find "$LLVM_EMSCRIPTEN_BUILD/lib" -maxdepth 1 \( -n
   ! -name '*lldCOFF*' ! -name '*lldELF*' ! -name '*lldMachO*' ! -name '*lldMinGW*' \
   ! -name '*Exegesis*' ! -name '*ExecutionEngine*' ! -name '*Interpreter*' ! -name '*MCJIT*' ! -name '*Orc*' ! -name '*JITLink*' ! -name '*XRay*' | sort)
 
-echo "[WavelliteBuild] Linking wavellite_compiler.js + wavellite_compiler.wasm (--spill-pointers)..."
-em++ -O0 -sASSERTIONS=0 --profiling-funcs -fwasm-exceptions \
+echo "[WavelliteBuild] Linking wavellite_compiler.js + wavellite_compiler.wasm (Crystal::WasmGC + --strip-debug)..."
+em++ -O0 -sASSERTIONS=0 --profiling-funcs -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=1 \
   -sENVIRONMENT=worker,node \
   -sMODULARIZE=1 \
   -sEXPORT_NAME=WavelliteCompilerModule \
@@ -344,7 +344,7 @@ em++ -O0 -sASSERTIONS=0 --profiling-funcs -fwasm-exceptions \
   -sFILESYSTEM=1 \
   -sFORCE_FILESYSTEM=1 \
   -sERROR_ON_UNDEFINED_SYMBOLS=0 \
-  -sBINARYEN_EXTRA_PASSES=--spill-pointers,--strip-debug,--strip-producers \
+  -sBINARYEN_EXTRA_PASSES=--strip-debug,--strip-producers \
   -sEXPORTED_FUNCTIONS=_wavellite_compiler_wasm_init,_wavellite_compiler_wasm_build,_wavellite_compiler_wasm_format,_wavellite_compiler_version,_wavellite_lld_link,_malloc,_free \
   -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS,UTF8ToString,stringToUTF8,lengthBytesUTF8 \
   -Wl,--gc-sections \
@@ -381,6 +381,7 @@ EMCC_FORCE_STDLIBS=1 emcc "$REPO_ROOT/c_src/wavellite_runner.c" \
   -O2 \
   -sASSERTIONS=0 \
   -fwasm-exceptions \
+  -sWASM_LEGACY_EXCEPTIONS=1 \
   -sMAIN_MODULE=1 \
   -sENVIRONMENT=worker,node \
   -sMODULARIZE=1 \

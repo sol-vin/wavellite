@@ -762,16 +762,11 @@ async function handleWorkerMessage(data) {
           ];
           const matchedPatterns = new Set();
           let needsFpCastEmu = Boolean(data.fpcastEmu);
-          let hasHugeLocalFn = false;
           const nFns = typeof bMod.getNumFunctions === 'function' ? bMod.getNumFunctions() : 0;
-          const canPerFnPass = typeof bMod.runPassesOnFunction === 'function';
           try {
             for (let fi = 0; fi < nFns; fi++) {
               const fnRef = bMod.getFunctionByIndex(fi);
               const info = binaryen.getFunctionInfo(fnRef);
-              if (info && info.body && ((info.vars && info.vars.length) || 0) > 4000) {
-                hasHugeLocalFn = true;
-              }
               const fnName = (info && info.name) || '';
               if (!fnName) continue;
               if (!needsFpCastEmu && (fnName.includes('CDoom::Actionf') || fnName.includes('Doocr::'))) {
@@ -797,15 +792,6 @@ async function handleWorkerMessage(data) {
                 matchedPatterns.add(fnName);
               }
             }
-            if (hasHugeLocalFn && canPerFnPass) {
-              for (let fi = 0; fi < nFns; fi++) {
-                const fnRef = bMod.getFunctionByIndex(fi);
-                const info = binaryen.getFunctionInfo(fnRef);
-                if (info && info.body && ((info.vars && info.vars.length) || 0) <= 4000) {
-                  bMod.runPassesOnFunction(fnRef, ['spill-pointers']);
-                }
-              }
-            }
           } catch (_) {
             matchedPatterns.add('__crystal_wasm_fiber_trampoline');
             matchedPatterns.add('GC_*');
@@ -816,7 +802,6 @@ async function handleWorkerMessage(data) {
             binaryen.setPassArgument('asyncify-removelist', Array.from(matchedPatterns).join(','));
           }
           const passes = [];
-          if (!(hasHugeLocalFn && canPerFnPass)) passes.push('spill-pointers');
           if (needsFpCastEmu) passes.push('fpcast-emu');
           passes.push('asyncify');
           if (data.release) {

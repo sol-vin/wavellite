@@ -23,9 +23,126 @@ settings:
       title: "\U0001F6E0️ Chores & Tooling"
       bullet: •
 releases:
+- version: 0.2.20
+  date: "2026-12-24"
+  status: active
+  entries:
+  - type: fix
+    description: ignore emsdk-cache for Carbon audit, fix toolchain-sdk expression,
+      and cache Crystal binary in release
+    bullet: ✓
+    badge: '[CI]'
+    hash: 53f72ff
+    author: Ian Rash
+  - type: feat
+    description: add xterm.js PTY with Opal TUI support, browser Shards installer,
+      and virtual TCP/UDP/HTTP/WS networking
+    bullet: ✦
+    hash: f035214
+    author: Ian Rash
+  - type: feat
+    description: adopt sol.vin minimalist terminal-window layout, 102-palette swapper,
+      and SVG chrome
+    bullet: ✦
+    badge: '[UI]'
+    hash: 3c86720
+    author: Ian Rash
+  - type: feat
+    description: add 32 categorized Crystal feature examples, catalog modal, libyaml
+      support, and compiler heap recycling
+    bullet: ✦
+    hash: "8783615"
+    author: Ian Rash
+  - type: fix
+    description: pass CMAKE_POLICY_VERSION_MINIMUM=3.5 for libyaml under CMake 4
+    bullet: ✓
+    badge: '[CI]'
+    hash: a765e07
+    author: Ian Rash
+  - type: fix
+    description: clone libyaml 0.2.5 git tag so CMake config templates are present
+    bullet: ✓
+    badge: '[CI]'
+    hash: 0bc9847
+    author: Ian Rash
+  - type: fix
+    description: scope COI ServiceWorker to documents/workers, eliminate Worker importScripts,
+      and validate/retry WASM boot assets
+    bullet: ✓
+    badge: '[BOOT]'
+    hash: c75d71b
+    author: Ian Rash
+  - type: feat
+    description: fix virtual port GUI & run/stop state machine, expand catalog to
+      40 Crystal examples, and verify all 40 via CDP
+    bullet: ✦
+    badge: '[UI]'
+    hash: bb903ab
+    author: Ian Rash
+  - type: feat
+    description: 'expand catalog to 60 tiered Crystal workspaces and build two-pane
+      #tag explorer UI'
+    bullet: ✦
+    badge: '[EXAMPLES]'
+    hash: 516874b
+    author: Ian Rash
+  - type: feat
+    description: add dedicated Macros & DSLs track, Lapis engine DSLs, FSMs, and custom
+      builders (80 examples)
+    bullet: ✦
+    badge: '[EXAMPLES]'
+    hash: bba2d32
+    author: Ian Rash
+  - type: fix
+    description: drop removed LibLLVM::IS_LT_150 guard for sol-vin/crystal 1.23+
+    bullet: ✓
+    badge: '[COMPILER]'
+    hash: f22b9f5
+    author: Ian Rash
+  - type: fix
+    description: wipe stale prefix-cached Crystal stdlib dir before extracting SDK
+      tarball and drop broken microsoft apt list
+    bullet: ✓
+    badge: '[CI]'
+    hash: 407c141
+    author: Ian Rash
+  - type: fix
+    description: handle Event::Type::Timeout in Emscripten DSO event loop for Crystal
+      1.23+
+    bullet: ✓
+    badge: '[RUNTIME]'
+    hash: eb16793
+    author: Ian Rash
+  - type: fix
+    description: wrap conditional Event::Type::Timeout case arm in {% begin %} block
+    bullet: ✓
+    badge: '[RUNTIME]'
+    hash: a1abe2f
+    author: Ian Rash
+  - type: fix
+    description: initialize Socket::Addrinfo#@addr for Crystal 1.23+ Unix Addrinfo
+      struct
+    bullet: ✓
+    badge: '[NET]'
+    hash: d9527e5
+    author: Ian Rash
+  - type: feat
+    description: add Raylib 6.0 WebGL2 framebuffer, doo-cr v0.2.0 shims, feature switches,
+      and stats sidebar
+    bullet: ✦
+    badge: '[FRAMEBUFFER]'
+    hash: c43ee79
+    author: Ian Rash
+  - type: fix
+    description: stream RAudio and ADLMIDI PCM continuously via SharedArrayBuffer
+      AudioWorklet
+    bullet: ✓
+    badge: '[AUDIO]'
+    hash: bb67664
+    author: Ian Rash
 - version: 0.2.19
   date: "2026-12-18"
-  status: active
+  status: released
   entries:
   - type: feat
     description: initial client-side Crystal WebAssembly playground, toolchain, and

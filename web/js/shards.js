@@ -19,6 +19,9 @@ version: 1.11.0
 crystal: ">= 1.14.0"
 `,
   'src/crymble-ui.cr': `# Wavellite WebAssembly Compatibility Shim for wolfgang371/crymbleui
+fun sfClipboard_setString(text : LibC::Char*) : Void
+end
+
 module CrymbleUI
   record EmbeddedImage, path : String
 
@@ -66,6 +69,11 @@ module CrymbleUI
     end
 
     def hstack(**_opts, &) : Widget
+      yield
+      Widget.new
+    end
+
+    def flow(**_opts, &) : Widget
       yield
       Widget.new
     end
@@ -465,6 +473,52 @@ function shouldIncludeShardFile(relPath, byteSize) {
   return false;
 }
 
+function isImmutableGitRef(ref, dep) {
+  if (!ref) return false;
+  if (dep && (dep.commit || dep.tag)) return true;
+  if (/^[0-9a-f]{40}$/i.test(ref)) return true;
+  if (/^v?\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?$/.test(ref)) return true;
+  return false;
+}
+
+async function tryFetchJsDelivrTree(owner, repo, ref) {
+  try {
+    const flatUrl = `https://data.jsdelivr.com/v1/package/gh/${owner}/${repo}@${encodeURIComponent(ref)}/flat`;
+    const resp = await fetch(flatUrl);
+    if (resp.ok) {
+      const json = await resp.json();
+      if (Array.isArray(json.files) && json.files.length > 0) {
+        const paths = json.files
+          .filter((f) => f && f.name && shouldIncludeShardFile(f.name, f.size || 0))
+          .map((f) => f.name.replace(/^\/+/, ''));
+        if (paths.length > 0) {
+          return { resolvedRef: ref, paths, source: 'jsdelivr' };
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function tryFetchGitHubTree(owner, repo, ref, ghHeaders) {
+  try {
+    const treeUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`;
+    const resp = await fetch(treeUrl, { headers: ghHeaders });
+    if (resp.ok) {
+      const json = await resp.json();
+      if (Array.isArray(json.tree)) {
+        const paths = json.tree
+          .filter((item) => item.type === 'blob' && shouldIncludeShardFile(item.path, item.size || 0))
+          .map((item) => item.path);
+        if (paths.length > 0) {
+          return { resolvedRef: ref, paths, source: 'github' };
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
 async function resolveTargetRefAndTree(dep, githubToken) {
   const { owner, repo } = dep;
   const candidateRefs = [];
@@ -497,26 +551,6 @@ async function resolveTargetRefAndTree(dep, githubToken) {
     candidateRefs.push('main', 'master');
   }
 
-  // 1. Try jsDelivr flat tree API (zero rate limits, CORS + CORP cross-origin)
-  for (const ref of candidateRefs) {
-    try {
-      const flatUrl = `https://data.jsdelivr.com/v1/package/gh/${owner}/${repo}@${encodeURIComponent(ref)}/flat`;
-      const resp = await fetch(flatUrl);
-      if (resp.ok) {
-        const json = await resp.json();
-        if (Array.isArray(json.files) && json.files.length > 0) {
-          const paths = json.files
-            .filter((f) => f && f.name && shouldIncludeShardFile(f.name, f.size || 0))
-            .map((f) => f.name.replace(/^\/+/, ''));
-          if (paths.length > 0) {
-            return { resolvedRef: ref, paths };
-          }
-        }
-      }
-    } catch (_) {}
-  }
-
-  // 2. Fallback to GitHub Git Trees API (for unindexed commits/branches or >50 MB repos)
   let effectiveToken = githubToken || '';
   if (!effectiveToken) {
     try {
@@ -527,22 +561,23 @@ async function resolveTargetRefAndTree(dep, githubToken) {
   if (effectiveToken) {
     ghHeaders.Authorization = `Bearer ${effectiveToken}`;
   }
+
+  // For immutable tags/commits, prefer jsDelivr's zero-rate-limit CDN index first.
+  // For mutable branches (`main`, `master`, `wasm`), query GitHub's live Git Trees API first
+  // so branch tree listings never lag behind `raw.githubusercontent.com` file contents,
+  // and pair any jsDelivr fallback tree with `cdn.jsdelivr.net` file fetches for snapshot consistency.
   for (const ref of candidateRefs) {
-    try {
-      const treeUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`;
-      const resp = await fetch(treeUrl, { headers: ghHeaders });
-      if (resp.ok) {
-        const json = await resp.json();
-        if (Array.isArray(json.tree)) {
-          const paths = json.tree
-            .filter((item) => item.type === 'blob' && shouldIncludeShardFile(item.path, item.size || 0))
-            .map((item) => item.path);
-          if (paths.length > 0) {
-            return { resolvedRef: ref, paths };
-          }
-        }
-      }
-    } catch (_) {}
+    if (isImmutableGitRef(ref, dep)) {
+      const jsd = await tryFetchJsDelivrTree(owner, repo, ref);
+      if (jsd) return jsd;
+      const gh = await tryFetchGitHubTree(owner, repo, ref, ghHeaders);
+      if (gh) return gh;
+    } else {
+      const gh = await tryFetchGitHubTree(owner, repo, ref, ghHeaders);
+      if (gh) return gh;
+      const jsd = await tryFetchJsDelivrTree(owner, repo, ref);
+      if (jsd) return jsd;
+    }
   }
 
   throw new Error(
@@ -550,15 +585,18 @@ async function resolveTargetRefAndTree(dep, githubToken) {
   );
 }
 
-async function fetchSingleShardFile(owner, repo, resolvedRef, relPath) {
+async function fetchSingleShardFile(owner, repo, resolvedRef, relPath, source = 'github') {
   const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(resolvedRef)}/${relPath}`;
+  const cdnUrl = `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${encodeURIComponent(resolvedRef)}/${relPath}`;
+  const primaryUrl = source === 'jsdelivr' ? cdnUrl : rawUrl;
+  const fallbackUrl = source === 'jsdelivr' ? rawUrl : cdnUrl;
+
   try {
-    const r = await fetch(rawUrl);
+    const r = await fetch(primaryUrl);
     if (r.ok) return await r.text();
   } catch (_) {}
 
-  const cdnUrl = `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${encodeURIComponent(resolvedRef)}/${relPath}`;
-  const r2 = await fetch(cdnUrl);
+  const r2 = await fetch(fallbackUrl);
   if (!r2.ok) {
     throw new Error(`HTTP ${r2.status} downloading ${owner}/${repo}@${resolvedRef}/${relPath}`);
   }
@@ -618,7 +656,7 @@ async function fetchShardPackage(dep, { forceRefresh = false, githubToken = '', 
   }
 
   if (onProgress) onProgress(`Resolving ${owner}/${repo} (${specHint})…`);
-  const { resolvedRef, paths } = await resolveTargetRefAndTree(dep, githubToken);
+  const { resolvedRef, paths, source } = await resolveTargetRefAndTree(dep, githubToken);
   const exactKey = `${owner}/${repo}@${resolvedRef}`;
 
   if (!forceRefresh) {
@@ -646,7 +684,7 @@ async function fetchShardPackage(dep, { forceRefresh = false, githubToken = '', 
     while (cursor < paths.length) {
       const idx = cursor++;
       const rel = paths[idx];
-      const content = await fetchSingleShardFile(owner, repo, resolvedRef, rel);
+      const content = await fetchSingleShardFile(owner, repo, resolvedRef, rel, source);
       files[rel] = content;
       completed++;
       if (onProgress && (completed === paths.length || completed % 8 === 0)) {
