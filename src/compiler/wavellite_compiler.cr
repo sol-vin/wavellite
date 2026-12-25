@@ -166,12 +166,12 @@ class Crystal::MainVisitor
 end
 
 class Crystal::CodeGenVisitor
-  def target_def_fun(target_def, self_type)
+  def target_def_fun(target_def, self_type, *, direct_call = false)
     if WavelliteEmbeddedCompiler.tick_codegen_fun!
       WavelliteEmbeddedCompiler.check_cancel!
       WavelliteEmbeddedCompiler.emit_subprogress("emitting LLVM IR (#{WavelliteEmbeddedCompiler.codegen_funs} functions)")
     end
-    previous_def(target_def, self_type)
+    previous_def(target_def, self_type, direct_call: direct_call)
   end
 
   {% if flag?(:wasm) %}
@@ -184,7 +184,8 @@ class Crystal::CodeGenVisitor
       self_type : Type,
       fun_module_info : ModuleInfo,
       typed_fun : LLVMTypedFunction,
-      args : Array(Arg)
+      args : Array(Arg),
+      available_externally : Bool
 
     @wavellite_codegen_depth : Int32 = 0
     @wavellite_deferred_bodies : Deque(DeferredFunBody)? = nil
@@ -193,7 +194,7 @@ class Crystal::CodeGenVisitor
       @wavellite_deferred_bodies ||= Deque(DeferredFunBody).new
     end
 
-    def codegen_fun(mangled_name, target_def, self_type, is_exported_fun = false, fun_module_info = type_module(self_type), is_fun_literal = false, is_closure = false)
+    def codegen_fun(mangled_name, target_def, self_type, is_exported_fun = false, fun_module_info = type_module(self_type), is_fun_literal = false, is_closure = false, available_externally = false)
       can_defer = !is_closure && !is_fun_literal && !is_exported_fun && !target_def.is_a?(External)
       if can_defer && @wavellite_codegen_depth > 0
         old_position = insert_block
@@ -208,6 +209,7 @@ class Crystal::CodeGenVisitor
           context.type = self_type
           context.vars = LLVMVars.new
           context.block_context = nil
+          context.proc_literal_counts = cross_module_inlinable_def?(target_def) ? Hash(UInt64, Int32).new(0) : nil
 
           @llvm_mod = fun_module_info.mod
           @llvm_context = @llvm_mod.context
@@ -215,8 +217,11 @@ class Crystal::CodeGenVisitor
           @builder = fun_module_info.builder
 
           args = codegen_fun_signature(mangled_name, target_def, self_type, false, false)
+          if available_externally
+            context.fun.linkage = LLVM::Linkage::AvailableExternally
+          end
           tf = LLVMTypedFunction.new(context.fun_type, context.fun)
-          wavellite_deferred_queue << DeferredFunBody.new(mangled_name, target_def, self_type, fun_module_info, tf, args)
+          wavellite_deferred_queue << DeferredFunBody.new(mangled_name, target_def, self_type, fun_module_info, tf, args, available_externally)
           tf
         end
 
@@ -243,7 +248,7 @@ class Crystal::CodeGenVisitor
 
       @wavellite_codegen_depth += 1
       res = begin
-        previous_def(mangled_name, target_def, self_type, is_exported_fun, fun_module_info, is_fun_literal, is_closure)
+        previous_def(mangled_name, target_def, self_type, is_exported_fun, fun_module_info, is_fun_literal, is_closure, available_externally)
       ensure
         @wavellite_codegen_depth -= 1
       end
@@ -297,8 +302,12 @@ class Crystal::CodeGenVisitor
         context.type = self_type
         context.vars = LLVMVars.new
         context.block_context = nil
+        context.proc_literal_counts = cross_module_inlinable_def?(target_def) ? Hash(UInt64, Int32).new(0) : nil
         context.fun = job.typed_fun.func
         context.fun_type = job.typed_fun.type
+        if job.available_externally
+          context.fun.linkage = LLVM::Linkage::AvailableExternally
+        end
 
         @llvm_mod = fun_module_info.mod
         @llvm_context = @llvm_mod.context
@@ -480,7 +489,7 @@ class Crystal::CodeGenVisitor
 
     seq = (@wavellite_file_init_seq += 1)
     fn_name = "__wavellite_file_init_#{seq}"
-    arg_types = [@main_llvm_context.int32, @main_llvm_context.void_pointer.pointer]
+    arg_types = [@main_llvm_context.int32, @main_llvm_context.pointer]
     ret_void = @main_llvm_context.void
     fn_llvm_type = LLVM::Type.function(arg_types, ret_void)
     file_module = @program.file_module(node.filename)
@@ -1072,34 +1081,29 @@ module WavelliteEmbeddedCompiler
         end
 
         loop do
-          event = @timers_lock.sync do
-            ready : Pointer(Event)? = nil
+          fiber = @timers_lock.sync do
+            ready : Fiber? = nil
             @timers.dequeue_ready do |ev|
-              ready = ev
-              break
+              f = ev.value.fiber
+              case ev.value.type
+              in .timeout?
+                if f.try_cancel?(ev.value.cancelation_token)
+                  ev.value.timed_out!
+                  ev.value.wake_at = nil
+                  ready = f
+                  break
+                end
+                ev.value.wake_at = nil
+              in .sleep?, .resume?
+                ev.value.timed_out!
+                ev.value.wake_at = nil
+                ready = f
+                break
+              end
             end
             ready
           end
-          break unless event
-
-          fiber = event.value.fiber
-          {% begin %}
-            case event.value.type
-            in .select_timeout?
-              next unless select_action = event.value.timeout_select_action
-              next unless select_action.time_expired?
-              event.value.wake_at = nil
-            {% if Event::Type.has_constant?("Timeout") %}
-            in .timeout?
-              next unless fiber.try_cancel?(event.value.cancelation_token)
-              event.value.timed_out!
-              event.value.wake_at = nil
-            {% end %}
-            in .sleep?, .resume?
-              event.value.timed_out!
-              event.value.wake_at = nil
-            end
-          {% end %}
+          break unless fiber
 
           yield fiber
         end
@@ -3353,9 +3357,9 @@ fun wavellite_compiler_wasm_init_impl(cache_dir : LibC::Char*) : Int32
   dir_str = cache_dir.null? ? "/cache" : String.new(cache_dir)
   WavelliteEmbeddedCompiler.ensure_vfs!(dir_str)
   0
-rescue ex
-  STDERR.puts "[WavelliteCompilerWasm] init failed: #{ex.message}"
-  1
+  rescue ex
+    STDERR.puts "[WavelliteCompilerWasm] init failed: #{ex.message}"
+    1
 end
 
 fun wavellite_compiler_wasm_build_impl(payload : LibC::Char*) : Int32

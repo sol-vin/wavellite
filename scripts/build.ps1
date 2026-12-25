@@ -98,7 +98,7 @@ if ((Test-Path "$CachedWasmDeps\libgc.a") -and (Test-Path "$CachedWasmDeps\libpc
     & $Emcmake cmake -S "$DepsWork\bdwgc" -B "$DepsWork\bdwgc-build" `
       -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -Denable_threads=OFF `
       -Denable_emscripten_asyncify=OFF -Denable_mmap=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON `
-      "-DCMAKE_C_FLAGS=-fPIC -fwasm-exceptions -DPLATFORM_GETMEM -DNO_CLOCK"
+      "-DCMAKE_C_FLAGS=-fPIC -fwasm-exceptions -DPLATFORM_GETMEM -DALWAYS_SMALL_CLEAR_STACK -DNO_CLOCK"
     cmake --build "$DepsWork\bdwgc-build" --target gc -j $Jobs
   } "Build bdwgc failed"
   Copy-Item -Force "$DepsWork\bdwgc-build\libgc.a" "$KitStage\libgc.a"

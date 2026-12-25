@@ -39,8 +39,9 @@ WASM_OPT="$(command -v wasm-opt || echo "${EMSDK:-}/upstream/bin/wasm-opt")"
 KIT_STAGE="$BUILD_DIR/web_link_kit"
 mkdir -p "$KIT_STAGE" "$WASM_DEPS_CACHE"
 
-if [ ! -f "$WASM_DEPS_CACHE/libgc.a" ]; then
+if [ ! -f "$WASM_DEPS_CACHE/libgc.a" ] || [ ! -f "$WASM_DEPS_CACHE/.bdwgc_small_clear_stack" ]; then
   echo "[WavelliteBuild] Cross-compiling Boehm GC v8.2.8 for wasm32-emscripten..."
+  rm -rf "$BUILD_DIR/deps_src/bdwgc" "$BUILD_DIR/deps_src/bdwgc-build"
   mkdir -p "$BUILD_DIR/deps_src/bdwgc"
   curl -fsSL "https://github.com/ivmai/bdwgc/releases/download/v8.2.8/gc-8.2.8.tar.gz" | tar -C "$BUILD_DIR/deps_src/bdwgc" -xzf - --strip-components=1
   emcmake cmake -S "$BUILD_DIR/deps_src/bdwgc" -B "$BUILD_DIR/deps_src/bdwgc-build" \
@@ -51,9 +52,10 @@ if [ ! -f "$WASM_DEPS_CACHE/libgc.a" ]; then
     -Denable_emscripten_asyncify=OFF \
     -Denable_mmap=OFF \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-    -DCMAKE_C_FLAGS="-fPIC -fwasm-exceptions -DPLATFORM_GETMEM -DNO_CLOCK"
+    -DCMAKE_C_FLAGS="-fPIC -fwasm-exceptions -DPLATFORM_GETMEM -DALWAYS_SMALL_CLEAR_STACK -DNO_CLOCK"
   cmake --build "$BUILD_DIR/deps_src/bdwgc-build" --target gc -j "$JOBS"
   cp "$BUILD_DIR/deps_src/bdwgc-build/libgc.a" "$WASM_DEPS_CACHE/libgc.a"
+  touch "$WASM_DEPS_CACHE/.bdwgc_small_clear_stack"
 fi
 
 if [ ! -f "$WASM_DEPS_CACHE/libpcre2-8.a" ]; then

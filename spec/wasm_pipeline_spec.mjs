@@ -332,19 +332,30 @@ async function main() {
       binaryen.clearPassArguments();
       binaryen.setDebugInfo(!release);
       const bMod = binaryen.readBinary(userWasm);
-      const candidatePrefixes = ['GC_', '_Z', 'adl_', 'OPL3_', 'ma_', 'drwav_', 'drmp3_', 'drflac_', 'stb_vorbis_', 'stbi_', 'jar_', 'qoa', 'rl', 'Gui', 'wavellite_raudio_', 'OnSendAudioDataToDevice', 'ReadAudioBufferFrames', 'MixAudioFrames'];
-      const candidateExact = ['__crystal_wasm_fiber_trampoline', 'platform_get_mem', '__crystal_once'];
+      const candidatePrefixes = ['GC_', '_Z', 'pcre2_', '_pcre2_', 'yaml_', 'adl_', 'OPL3_', 'ma_', 'drwav_', 'drmp3_', 'drflac_', 'stb_vorbis_', 'stbi_', 'jar_', 'qoa', 'rl', 'Gui', 'wavellite_raudio_', 'OnSendAudioDataToDevice', 'ReadAudioBufferFrames', 'MixAudioFrames', '__wasm_apply_'];
+      const candidateExact = ['__crystal_wasm_fiber_trampoline', 'platform_get_mem', '__crystal_once', '~metaclass', '~instance_type'];
+      const pcre2StaticExact = ['match', 'internal_dfa_match', 'parse_regex', 'compile_regex', 'compile_branch', 'set_start_bits', 'compare_opcodes', 'auto_possessify', 'study'];
       const matched = new Set();
       let needsFpCastEmu = false;
       const nFns = typeof bMod.getNumFunctions === 'function' ? bMod.getNumFunctions() : 0;
+      const fnNames = [];
+      let hasPcre2 = false;
       for (let fi = 0; fi < nFns; fi++) {
         const fnRef = bMod.getFunctionByIndex(fi);
         const info = binaryen.getFunctionInfo(fnRef) || {};
         const fnName = info.name || '';
+        if (!fnName) continue;
+        fnNames.push(fnName);
+        if (fnName.startsWith('pcre2_') || fnName.startsWith('_pcre2_')) hasPcre2 = true;
+      }
+      for (const fnName of fnNames) {
         if (!needsFpCastEmu && (fnName.includes('CDoom::Actionf') || fnName.includes('Doocr::'))) {
           needsFpCastEmu = true;
         }
         for (const ex of candidateExact) if (fnName === ex) matched.add(ex);
+        if (hasPcre2) {
+          for (const pex of pcre2StaticExact) if (fnName === pex) matched.add(pex);
+        }
         for (const pr of candidatePrefixes) if (fnName.startsWith(pr)) matched.add(pr + '*');
         if (fnName.startsWith('~')) {
           if (fnName.endsWith(':init')) matched.add('~*:init');
@@ -355,7 +366,8 @@ async function main() {
         if (
           fnName.startsWith('__crystal_raise') ||
           fnName.includes('wait_writable') ||
-          fnName.includes('print_exception')
+          fnName.includes('print_exception') ||
+          fnName.startsWith('*Crystal::System::print_error')
         ) {
           matched.add(fnName);
         }
@@ -739,7 +751,26 @@ async function main() {
         total = 0
         4.times { total += ch.receive }
         ev_list = Array(String).new(6) { events.receive }.sort!
-        puts "FIBERS_SUM=#{total}|EH=#{ev_list.join(",")}"
+
+        # Verify Crystal 1.23+ RFC 0014 select + timeout(...) on EventLoop::Emscripten (#18143)
+        idle_ch = Channel(String).new
+        sel_timeout = select
+        when msg = idle_ch.receive
+          "unexpected:#{msg}"
+        when timeout(5.milliseconds)
+          "timed_out"
+        end
+
+        ready_ch = Channel(String).new(1)
+        spawn { ready_ch.send("delivered") }
+        sel_delivered = select
+        when msg = ready_ch.receive
+          msg
+        when timeout(250.milliseconds)
+          "unexpected_timeout"
+        end
+
+        puts "FIBERS_SUM=#{total}|EH=#{ev_list.join(",")}|SEL=#{sel_timeout},#{sel_delivered}"
       `,
     },
     { release: true }
@@ -748,9 +779,9 @@ async function main() {
   assert.equal(fiberRes.exitCode, 0, 'Fiber run stderr: ' + fiberRes.stderr);
   assert.equal(
     fiberRes.stdout.trim(),
-    'FIBERS_SUM=550|EH=ensure-0,ensure-1,ensure-2,ensure-3,yield-in-rescue-0,yield-in-rescue-2'
+    'FIBERS_SUM=550|EH=ensure-0,ensure-1,ensure-2,ensure-3,yield-in-rescue-0,yield-in-rescue-2|SEL=timed_out,delivered'
   );
-  console.log('       Cooperative Fibers + WASM EH rescue/ensure yields + Binaryen Asyncify (-O3) OK.');
+  console.log('       Cooperative Fibers + select/timeout + WASM EH rescue/ensure yields + Binaryen Asyncify (-O3) OK.');
 
   // 8. Virtual PTY (`tty?`, `STDIN.raw`, Opal 64-bit `ioctl(TIOCGWINSZ)` & `poll`)
   console.log('[8/10] Testing Virtual PTY (`tty?`, `STDIN.raw`, Opal 64-bit `ioctl` & `poll`)...');

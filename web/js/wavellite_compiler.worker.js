@@ -738,6 +738,9 @@ async function handleWorkerMessage(data) {
           const candidatePrefixes = [
             'GC_',
             '_Z',
+            'pcre2_',
+            '_pcre2_',
+            'yaml_',
             'adl_',
             'OPL3_',
             'ma_',
@@ -754,26 +757,54 @@ async function handleWorkerMessage(data) {
             'OnSendAudioDataToDevice',
             'ReadAudioBufferFrames',
             'MixAudioFrames',
+            '__wasm_apply_',
           ];
           const candidateExact = [
             '__crystal_wasm_fiber_trampoline',
             'platform_get_mem',
             '__crystal_once',
+            '~metaclass',
+            '~instance_type',
+          ];
+          const pcre2StaticExact = [
+            'match',
+            'internal_dfa_match',
+            'parse_regex',
+            'compile_regex',
+            'compile_branch',
+            'set_start_bits',
+            'compare_opcodes',
+            'auto_possessify',
+            'study',
           ];
           const matchedPatterns = new Set();
           let needsFpCastEmu = Boolean(data.fpcastEmu);
           const nFns = typeof bMod.getNumFunctions === 'function' ? bMod.getNumFunctions() : 0;
           try {
+            const fnNames = [];
+            let hasPcre2 = false;
             for (let fi = 0; fi < nFns; fi++) {
               const fnRef = bMod.getFunctionByIndex(fi);
               const info = binaryen.getFunctionInfo(fnRef);
               const fnName = (info && info.name) || '';
               if (!fnName) continue;
+              fnNames.push(fnName);
+              if (fnName.startsWith('pcre2_') || fnName.startsWith('_pcre2_')) {
+                hasPcre2 = true;
+              }
+            }
+            for (let ni = 0; ni < fnNames.length; ni++) {
+              const fnName = fnNames[ni];
               if (!needsFpCastEmu && (fnName.includes('CDoom::Actionf') || fnName.includes('Doocr::'))) {
                 needsFpCastEmu = true;
               }
               for (let ei = 0; ei < candidateExact.length; ei++) {
                 if (fnName === candidateExact[ei]) matchedPatterns.add(candidateExact[ei]);
+              }
+              if (hasPcre2) {
+                for (let pei = 0; pei < pcre2StaticExact.length; pei++) {
+                  if (fnName === pcre2StaticExact[pei]) matchedPatterns.add(pcre2StaticExact[pei]);
+                }
               }
               for (let pi = 0; pi < candidatePrefixes.length; pi++) {
                 if (fnName.startsWith(candidatePrefixes[pi])) matchedPatterns.add(candidatePrefixes[pi] + '*');
@@ -787,7 +818,8 @@ async function handleWorkerMessage(data) {
               if (
                 fnName.startsWith('__crystal_raise') ||
                 fnName.includes('wait_writable') ||
-                fnName.includes('print_exception')
+                fnName.includes('print_exception') ||
+                fnName.startsWith('*Crystal::System::print_error')
               ) {
                 matchedPatterns.add(fnName);
               }
