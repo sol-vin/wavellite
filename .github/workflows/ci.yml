@@ -273,6 +273,26 @@ jobs:
           git checkout -- shard.lock 2>/dev/null || true
           ./bin/carbon doctor
 
+      - name: Publish Web Bundle Release Asset (wavellite-web.zip)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLE="$RUNNER_TEMP/wavellite-web.zip"
+          rm -f "$BUNDLE"
+          (cd dist && zip -qr "$BUNDLE" .)
+          if gh release view web-latest >/dev/null 2>&1; then
+            gh release upload web-latest "$BUNDLE" --clobber
+          else
+            gh release create web-latest "$BUNDLE" \
+              --title "Wavellite Web Bundle (Latest)" \
+              --notes "Latest compiled static WebAssembly site bundle (dist/) for cr.sol.vin and self-hosted deployments." \
+              --latest
+          fi
+          rm -f "$BUNDLE"
+
       - name: Configure GitHub Pages
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
